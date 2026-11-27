@@ -1,0 +1,6 @@
+.firebase/
+node_modules/
+.DS_Store
+*.log
+firestore.rules
+owners.json

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>دفتر المصوّر</title>
+  <meta name="description" content="تسجيل حجوزات الأفراح والعربون والباكدجات">
+  <meta name="theme-color" content="#F5F0E8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="دفتر المصوّر">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&family=Reem+Kufi:wght@500;600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="nav" id="nav" aria-label="القائمة">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name" id="brandName">دفتر المصوّر</span></div>
+      <a data-nav="new" data-icon="plus" class="nav-new" href="#/booking/new"><span>حجز جديد</span></a>
+      <a data-nav="home" data-icon="home" href="#/"><span>الرئيسية</span></a>
+      <a data-nav="bookings" data-icon="list" href="#/bookings"><span>الحجوزات</span></a>
+      <a data-nav="calendar" data-icon="cal" href="#/calendar"><span>التقويم</span></a>
+      <a data-nav="packages" data-icon="box" href="#/packages"><span>الباكدجات</span></a>
+      <a data-nav="settings" data-icon="gear" class="nav-settings" href="#/settings"><span>الإعدادات</span></a>
+    </nav>
+    <main id="view" class="view"></main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+  <script type="module" src="cloud.js"></script>
+</body>
+</html>

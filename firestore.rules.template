@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Owners (Google sign-in). __OWNER_EMAILS__ is filled from owners.json by deploy.mjs.
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in __OWNER_EMAILS__;
+    }
+
+    function optString(d, key, max) {
+      return !(key in d) || (d[key] is string && d[key].size() <= max);
+    }
+
+    // A client's booking request: fixed shape, size-limited, server timestamp.
+    function validRequest(d) {
+      return d.keys().hasOnly(['groom', 'bride', 'phone', 'eventType', 'date', 'venue',
+                               'packageId', 'packageName', 'addons', 'notes', 'status', 'createdAt'])
+        && d.keys().hasAll(['phone', 'date', 'status', 'createdAt'])
+        && d.phone is string && d.phone.size() >= 8 && d.phone.size() <= 20
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.status == 'new'
+        && d.createdAt == request.time
+        && optString(d, 'groom', 80) && optString(d, 'bride', 80)
+        && optString(d, 'eventType', 40) && optString(d, 'venue', 120)
+        && optString(d, 'packageId', 40) && optString(d, 'packageName', 80)
+        && optString(d, 'notes', 1000)
+        && (!('addons' in d) || (d.addons is list && d.addons.size() <= 10));
+    }
+
+    // Bookings and money: photographer only.
+    match /bookings/{id} {
+      allow read, write: if isOwner();
+    }
+
+    // Packages, studio name and free/busy days: anyone can read, only the photographer writes.
+    match /public/{docId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
+    // Clients can create a request but never read, list, edit or delete any.
+    match /requests/{id} {
+      allow create: if validRequest(request.resource.data);
+      allow read, update, delete: if isOwner();
+    }
+  }
+}
