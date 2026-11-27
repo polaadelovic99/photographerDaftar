@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Owners (Google sign-in). __OWNER_EMAILS__ is filled from owners.json by deploy.mjs.
+    // Owners (Google sign-in). The email list placeholder below is filled from owners.json by deploy.mjs.
     function isOwner() {
       return request.auth != null
         && request.auth.token.email_verified == true

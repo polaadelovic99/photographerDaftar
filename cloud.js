@@ -24,6 +24,14 @@ const fs = initializeFirestore(app, {
 const MIGRATED_KEY = 'daftar-cloud-migrated';
 
 const emit = (name, detail) => window.dispatchEvent(new CustomEvent('cloud:' + name, { detail }));
+function onListenError(e) {
+  if (e.code === 'permission-denied' && window.Cloud.isOwner) {
+    window.Cloud.isOwner = false;
+    unsubs.forEach((u) => u()); unsubs = [];
+    emit('auth', { user: window.Cloud.user ? { email: window.Cloud.user.email } : null, isOwner: false });
+  }
+  emit('error', e);
+}
 const strip = (o) => JSON.parse(JSON.stringify(o)); // drop undefined for Firestore
 
 // Last state known to match the server, per entity, so push() writes only what changed.
@@ -70,7 +78,7 @@ function listen() {
     synced.bookings = new Map(list.map((b) => [b.id, JSON.stringify(b)]));
     gotBookings = true;
     emit('bookings', { list, fromCache: snap.metadata.fromCache });
-  }, (e) => emit('error', e)));
+  }, onListenError));
 
   unsubs.push(onSnapshot(doc(fs, 'public', 'catalog'), (snap) => {
     if (!snap.exists()) {
@@ -81,7 +89,7 @@ function listen() {
     const c = snap.data();
     synced.catalog = JSON.stringify(c);
     emit('catalog', c);
-  }, (e) => emit('error', e)));
+  }, onListenError));
 
   unsubs.push(onSnapshot(doc(fs, 'public', 'availability'), (snap) => {
     synced.availability = snap.exists() ? JSON.stringify(snap.data()) : null;
@@ -94,7 +102,7 @@ function listen() {
     });
     list.sort((a, b) => a.createdAt - b.createdAt);
     emit('requests', list);
-  }, (e) => emit('error', e)));
+  }, onListenError));
 }
 
 window.Cloud = {
@@ -170,12 +178,14 @@ async function checkOwner(user) {
   if (!user) return false;
   const key = 'daftar-owner-' + user.uid;
   try {
-    await getDocFromServer(doc(fs, 'bookings', '__owner_probe__'));
+    await getDocFromServer(doc(fs, 'bookings', 'owner-probe'));
     localStorage.setItem(key, '1');
     return true;
   } catch (e) {
     if (e.code === 'permission-denied') { localStorage.removeItem(key); return false; }
-    return localStorage.getItem(key) === '1'; // offline: trust the last answer for this account
+    if (e.code === 'unavailable') return localStorage.getItem(key) === '1'; // offline: last answer for this account
+    console.error('owner check', e);
+    return true; // unexpected error: let the listeners try; the rules still refuse non-owners
   }
 }
 
