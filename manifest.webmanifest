@@ -1,14 +1,14 @@
 {
-  "name": "دفتر المصوّر",
-  "short_name": "دفتر المصوّر",
+  "name": "Mena Mokble — الحجوزات",
+  "short_name": "Mena Mokble",
   "description": "تسجيل حجوزات الأفراح والعربون والباكدجات",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F5F0E8",
-  "theme_color": "#1F1A16",
+  "background_color": "#F6F7FB",
+  "theme_color": "#5B5BF0",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

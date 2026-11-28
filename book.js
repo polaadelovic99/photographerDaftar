@@ -51,7 +51,7 @@ function header() {
   const c = state.catalog;
   return `<header class="pub-head">
     <div class="brand-mark" aria-hidden="true"></div>
-    <div><div class="pub-studio">${esc(c.studioName || 'احجز ميعادك')}</div><div class="muted small">اختار اليوم وابعت طلب الحجز</div></div>
+    <div><div class="pub-studio">${esc(c.studioName || 'Mena Mokble')}</div><div class="muted small">تصوير أفراح ومناسبات · اختار اليوم وابعت طلب الحجز</div></div>
   </header>`;
 }
 

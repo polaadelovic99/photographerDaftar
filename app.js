@@ -5,7 +5,7 @@ const KEY = 'daftar-v1';
 const CLOUD = !!window.FIREBASE_CONFIG;
 let cloudRequests = [];
 const cloudState = { bookings: false, catalog: false };
-const SETTING_DEFAULTS = { studioName: 'دفتر المصوّر', depositPercent: 30, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [] };
+const SETTING_DEFAULTS = { studioName: 'Mena Mokble', depositPercent: 30, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [] };
 
 const STATUSES = {
   tentative: { label: 'مبدئي', cls: 'st-tentative' },
@@ -266,7 +266,7 @@ function render() {
   const gated = CLOUD && !(C && C.isOwner && cloudState.bookings && cloudState.catalog);
   document.body.classList.toggle('gated', gated);
   if (gated) { viewGate(view); lastPath = null; return; }
-  $('#brandName').textContent = db.settings.studioName || 'دفتر المصوّر';
+  $('#brandName').textContent = db.settings.studioName || 'Mena Mokble';
   try {
     const [a, b, c] = parts;
     if (!a) viewHome(view);
@@ -322,7 +322,7 @@ function viewHome(view) {
   const inWork = active.filter((b) => b.status === 'shot').sort((a, b) => (a.deliveryDue || '9999').localeCompare(b.deliveryDue || '9999'));
   const overdue = inWork.filter((b) => b.deliveryDue && b.deliveryDue < t);
   const needBackup = db.bookings.length > 0 && (!db.settings.lastBackup || Date.now() - db.settings.lastBackup > 14 * 864e5);
-  const studio = esc(db.settings.studioName || 'دفتر المصوّر');
+  const studio = esc(db.settings.studioName || 'Mena Mokble');
 
   let html = `<div class="page">
     <header class="page-head home-head">
@@ -998,12 +998,12 @@ function viewSettings(view) {
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
-    <p class="muted small center">دفتر المصوّر · نسخة 1.0</p>
+    <p class="muted small center">Mena Mokble · نسخة 1.1</p>
   </div>`;
 
   view.onchange = (e) => {
     const n = e.target.name;
-    if (n === 'studioName') { s.studioName = e.target.value.trim() || 'دفتر المصوّر'; save(); $('#brandName').textContent = s.studioName; toast('اتحفظ ✓'); }
+    if (n === 'studioName') { s.studioName = e.target.value.trim() || 'Mena Mokble'; save(); $('#brandName').textContent = s.studioName; toast('اتحفظ ✓'); }
     if (n === 'depositPercent') { s.depositPercent = Math.min(100, Math.max(0, num(e.target.value))); save(); toast('اتحفظ ✓'); }
     if (n === 'ownerPhone') { s.ownerPhone = e.target.value.trim(); save(); toast('اتحفظ ✓'); }
     if (n === 'maxPerDay') { s.maxPerDay = Math.min(10, Math.max(1, Math.round(num(e.target.value)) || 1)); e.target.value = s.maxPerDay; save(); toast('اتحفظ ✓'); }
@@ -1059,7 +1059,7 @@ function viewGate(view) {
   }
   view.innerHTML = `<div class="page gate"><div class="gate-card">
     <div class="empty-mark" aria-hidden="true"></div>
-    <h1>${esc(db.settings.studioName || 'دفتر المصوّر')}</h1>
+    <h1>${esc(db.settings.studioName || 'Mena Mokble')}</h1>
     ${body}
     <a class="gate-link" href="book.html">صفحة الحجز للعملاء ←</a>
   </div></div>`;
@@ -1122,6 +1122,7 @@ function onFormRoute() {
 function softRender() { if (!onFormRoute() || document.body.classList.contains('gated')) render(); }
 
 function applyCatalog(c) {
+  if (c.studioName === 'دفتر المصوّر') c = { ...c, studioName: 'Mena Mokble' }; // old default name; push() uploads the new one
   const s = db.settings;
   for (const k of ['studioName', 'ownerPhone', 'depositPercent', 'showPrices', 'maxPerDay', 'horizonDays', 'blockedDays']) if (c[k] !== undefined) s[k] = c[k];
   db.packages = c.packages || [];
