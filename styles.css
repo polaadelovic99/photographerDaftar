@@ -483,3 +483,5 @@ button.day { font: inherit; cursor: pointer; }
 .sent .btn { width: 100%; }
 .sent-check { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 30px; background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 body.public .day.past { background: transparent; color: var(--ink-3); opacity: .5; }
+.tag.demo { background: rgba(232, 131, 131, .14); color: var(--danger); }
+.demo-box { border-color: rgba(232, 131, 131, .35); }

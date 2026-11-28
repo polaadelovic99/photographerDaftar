@@ -302,7 +302,7 @@ function bookingCard(b) {
     <div class="bbody">
       <div class="bnames">${esc(names(b))}</div>
       <div class="bmeta">${meta}</div>
-      <div class="brow">${statusPill(b.status)}${b.pkgName ? `<span class="tag">${esc(b.pkgName)}</span>` : ''}${money_}</div>
+      <div class="brow">${statusPill(b.status)}${b.pkgName ? `<span class="tag">${esc(b.pkgName)}</span>` : ''}${b.demo ? '<span class="tag demo">تجريبي</span>' : ''}${money_}</div>
     </div>
   </a>`;
 }
@@ -764,7 +764,7 @@ function viewBookingDetail(view, id) {
       else navigator.clipboard?.writeText(text).then(() => toast('الملخص اتنسخ'));
     }
     if (act === 'pay') {
-      const kind = b.payments.length ? (t.remaining > 0 ? 'installment' : 'installment') : 'deposit';
+      const kind = b.payments.length ? 'final' : 'deposit'; // amount defaults to the full remaining balance
       openSheet(`<h2>تسجيل دفعة</h2>
         <label class="field"><span>المبلغ</span><input name="amount" class="ltr" type="text" inputmode="decimal" required value="${t.remaining > 0 ? Math.round(t.remaining) : ''}"></label>
         <div class="chips">${Object.entries(PAY_KINDS).map(([k, l]) => `<label class="chip"><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
@@ -995,6 +995,11 @@ function viewSettings(view) {
       <button type="button" class="btn btn-ghost" data-act="signout" style="margin-top:8px">تسجيل خروج</button>
     </section>` : ''}
 
+    ${db.bookings.some((b) => b.demo) ? `<section class="card fsec demo-box"><h2>بيانات تجريبية</h2>
+      <p class="muted">فيه ${db.bookings.filter((b) => b.demo).length} حجز تجريبي (عليهم علامة "تجريبي") علشان تجرّب الأبلكيشن. لما تخلص تجربة امسحهم وابدأ بحجوزاتك الحقيقية — حجوزاتك الحقيقية مش هتتمسح.</p>
+      <button type="button" class="btn btn-ghost" data-act="cleardemo">${I.trash} امسح البيانات التجريبية</button>
+    </section>` : ''}
+
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
@@ -1028,6 +1033,13 @@ function viewSettings(view) {
       s.lastBackup = Date.now(); save();
       download(`daftar-backup-${todayStr()}.json`, JSON.stringify(db, null, 2), 'application/json');
       render();
+    }
+    if (act === 'cleardemo') {
+      const n = db.bookings.filter((b) => b.demo).length;
+      if (confirm(`تمسح ${n} حجز تجريبي؟ الحجوزات الحقيقية مش هتتأثر.`)) {
+        db.bookings = db.bookings.filter((b) => !b.demo);
+        save(); render(); toast('البيانات التجريبية اتمسحت ✓');
+      }
     }
     if (act === 'copylink') navigator.clipboard?.writeText(bookUrl()).then(() => toast('اللينك اتنسخ ✓'), () => toast(bookUrl()));
     if (act === 'signout' && confirm('تسجّل خروج من الجهاز ده؟')) signOutAndReset();
