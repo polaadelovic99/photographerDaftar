@@ -7,7 +7,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc,
-  onSnapshot, setDoc, deleteDoc, getDocFromServer, terminate, clearIndexedDbPersistence,
+  onSnapshot, setDoc, deleteDoc, getDocFromServer, serverTimestamp, terminate, clearIndexedDbPersistence,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const cfg = { ...window.FIREBASE_CONFIG };
@@ -33,12 +33,33 @@ function onListenError(e) {
   emit('error', e);
 }
 const strip = (o) => JSON.parse(JSON.stringify(o)); // drop undefined for Firestore
+const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v;
+// Key-order independent JSON, so local objects and Firestore snapshots compare equal.
+const canon = (v) => JSON.stringify(sortKeys(strip(v)));
+
+// Safety brake: a sync bug must never burn the free daily write quota.
+let writeTimes = [];
+let braked = false;
+function write(fn) {
+  const now = Date.now();
+  writeTimes = writeTimes.filter((t) => now - t < 60000);
+  if (writeTimes.length >= 400) {
+    if (!braked) { braked = true; emit('error', { code: 'write-brake', message: 'too many writes in a minute; sync paused until reload' }); }
+    return;
+  }
+  writeTimes.push(now);
+  fn().catch((e) => emit('error', e));
+}
 
 // Last state known to match the server, per entity, so push() writes only what changed.
-const synced = { bookings: new Map(), catalog: null, availability: null };
+const synced = { bookings: new Map(), agreements: new Map(), catalog: null, availability: null, terms: null };
 let unsubs = [];
 let gotCatalog = false;
 let gotBookings = false;
+let gotAgreements = false;
+let gotTerms = false;
+let dirty = false; // a user edit happened before the first snapshots arrived
 
 function catalogOf(db) {
   const s = db.settings;
@@ -75,7 +96,7 @@ function availabilityOf(db) {
 function listen() {
   unsubs.push(onSnapshot(collection(fs, 'bookings'), (snap) => {
     const list = snap.docs.map((d) => d.data());
-    synced.bookings = new Map(list.map((b) => [b.id, JSON.stringify(b)]));
+    synced.bookings = new Map(list.map((b) => [b.id, canon(b)]));
     gotBookings = true;
     emit('bookings', { list, fromCache: snap.metadata.fromCache });
   }, onListenError));
@@ -87,13 +108,33 @@ function listen() {
     }
     gotCatalog = true;
     const c = snap.data();
-    synced.catalog = JSON.stringify(c);
+    synced.catalog = canon(c);
     emit('catalog', c);
   }, onListenError));
 
+  // Booking terms live in their own doc so app versions that predate them never overwrite them.
+  unsubs.push(onSnapshot(doc(fs, 'public', 'terms'), (snap) => {
+    if (!snap.exists() && snap.metadata.fromCache) return;
+    const text = snap.exists() ? String(snap.data().text || '') : '';
+    synced.terms = text;
+    gotTerms = true;
+    emit('terms', text);
+  }, onListenError));
+
   unsubs.push(onSnapshot(doc(fs, 'public', 'availability'), (snap) => {
-    synced.availability = snap.exists() ? JSON.stringify(snap.data()) : null;
+    synced.availability = snap.exists() ? canon(snap.data()) : null;
   }, () => {}));
+
+  // Client agreement pages. The owner reads them to learn when a client confirmed.
+  unsubs.push(onSnapshot(collection(fs, 'agreements'), (snap) => {
+    const list = snap.docs.map((d) => {
+      const a = d.data();
+      return { ...a, id: d.id, confirmedAt: a.confirmedAt?.toMillis ? a.confirmedAt.toMillis() : null };
+    });
+    synced.agreements = new Map(list.map((a) => [a.id, canon({ content: a.content, hash: a.hash, ledger: a.ledger })]));
+    gotAgreements = true;
+    emit('agreements', list);
+  }, onListenError));
 
   unsubs.push(onSnapshot(collection(fs, 'requests'), (snap) => {
     const list = snap.docs.map((d) => {
@@ -127,30 +168,64 @@ window.Cloud = {
   },
 
   // Write whatever differs from the last server state. Fire-and-forget: Firestore queues offline writes.
-  push(db) {
-    if (!this.isOwner || !gotCatalog || !gotBookings) return;
-    const cur = new Map(db.bookings.map((b) => [b.id, JSON.stringify(b)]));
-    for (const [id, json] of cur) {
-      if (synced.bookings.get(id) !== json) {
-        synced.bookings.set(id, json);
-        setDoc(doc(fs, 'bookings', id), JSON.parse(json)).catch((e) => emit('error', e));
+  // userEdit=false (called because a snapshot arrived) refreshes only derived docs (availability,
+  // agreement pages): echoing user data back on every snapshot lets two app versions open at
+  // once overwrite each other forever.
+  push(db, userEdit = true) {
+    if (!this.isOwner || !gotCatalog || !gotBookings || !gotAgreements || !gotTerms) {
+      if (userEdit) dirty = true;
+      return;
+    }
+    const full = userEdit || dirty;
+    dirty = false;
+    if (full) {
+      const cur = new Map(db.bookings.map((b) => [b.id, canon(b)]));
+      for (const [id, json] of cur) {
+        if (synced.bookings.get(id) !== json) {
+          synced.bookings.set(id, json);
+          write(() => setDoc(doc(fs, 'bookings', id), JSON.parse(json)));
+        }
+      }
+      for (const id of [...synced.bookings.keys()]) {
+        if (!cur.has(id)) {
+          synced.bookings.delete(id);
+          write(() => deleteDoc(doc(fs, 'bookings', id)));
+        }
+      }
+      const terms = db.settings.terms || '';
+      if (terms !== synced.terms) {
+        synced.terms = terms;
+        write(() => setDoc(doc(fs, 'public', 'terms'), { text: terms }));
       }
     }
-    for (const id of [...synced.bookings.keys()]) {
-      if (!cur.has(id)) {
-        synced.bookings.delete(id);
-        deleteDoc(doc(fs, 'bookings', id)).catch((e) => emit('error', e));
+    if (full || synced.catalog === null) { // null: first run, nothing on the server yet
+      const cat = catalogOf(db), catJson = canon(cat);
+      if (catJson !== synced.catalog) {
+        synced.catalog = catJson;
+        write(() => setDoc(doc(fs, 'public', 'catalog'), cat));
       }
     }
-    const cat = catalogOf(db), catJson = JSON.stringify(cat);
-    if (catJson !== synced.catalog) {
-      synced.catalog = catJson;
-      setDoc(doc(fs, 'public', 'catalog'), cat).catch((e) => emit('error', e));
+    // Agreement pages: rewrite content/hash/ledger only, so the client's confirmation fields survive.
+    const shared = new Map();
+    for (const b of db.bookings) if (b.shareId) shared.set(b.shareId, window.agreementDoc(b));
+    for (const [id, a] of shared) {
+      const json = canon(a);
+      if (synced.agreements.get(id) !== json) {
+        synced.agreements.set(id, json);
+        write(() => setDoc(doc(fs, 'agreements', id), { ...strip(a), updatedAt: serverTimestamp() },
+          { mergeFields: ['content', 'hash', 'ledger', 'updatedAt'] }));
+      }
     }
-    const av = availabilityOf(db), avJson = JSON.stringify(av);
+    for (const id of [...synced.agreements.keys()]) {
+      if (!shared.has(id)) {
+        synced.agreements.delete(id);
+        write(() => deleteDoc(doc(fs, 'agreements', id)));
+      }
+    }
+    const av = availabilityOf(db), avJson = canon(av);
     if (avJson !== synced.availability) {
       synced.availability = avJson;
-      setDoc(doc(fs, 'public', 'availability'), av).catch((e) => emit('error', e));
+      write(() => setDoc(doc(fs, 'public', 'availability'), av));
     }
   },
 
@@ -197,6 +272,8 @@ onAuthStateChanged(auth, async (user) => {
   unsubs.forEach((u) => u()); unsubs = [];
   gotCatalog = false;
   gotBookings = false;
+  gotAgreements = false;
+  gotTerms = false;
   if (C.isOwner) listen();
   emit('auth', { user: user ? { email: user.email, name: user.displayName } : null, isOwner: C.isOwner });
 });

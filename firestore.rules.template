@@ -29,6 +29,17 @@ service cloud.firestore {
         && (!('addons' in d) || (d.addons is list && d.addons.size() <= 10));
     }
 
+    // A client agreeing to the exact agreement version on screen: only the three
+    // confirmation fields change, the hash must be the current one, the time is the server's.
+    function validConfirm() {
+      let d = request.resource.data;
+      return d.diff(resource.data).affectedKeys().hasOnly(['confirmedHash', 'confirmedAt', 'confirmedName'])
+        && d.confirmedHash == resource.data.hash
+        && resource.data.get('confirmedHash', '') != resource.data.hash
+        && d.confirmedAt == request.time
+        && d.confirmedName is string && d.confirmedName.size() >= 2 && d.confirmedName.size() <= 80;
+    }
+
     // Bookings and money: photographer only.
     match /bookings/{id} {
       allow read, write: if isOwner();
@@ -38,6 +49,14 @@ service cloud.firestore {
     match /public/{docId} {
       allow read: if true;
       allow write: if isOwner();
+    }
+
+    // Agreement pages: anyone with the (unguessable) link can open one, nobody but the
+    // photographer can list them, and a client can only add their confirmation.
+    match /agreements/{id} {
+      allow get: if true;
+      allow list, create, delete: if isOwner();
+      allow update: if isOwner() || validConfirm();
     }
 
     // Clients can create a request but never read, list, edit or delete any.

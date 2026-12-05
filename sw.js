@@ -1,8 +1,8 @@
 // Offline support: app files network-first; fonts + Firebase SDK cache-first; live APIs untouched.
-const CACHE = 'daftar-v10';
+const CACHE = 'daftar-v15';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './cloud.js', './firebase-config.js',
-  './book.html', './book.js', './manifest.webmanifest',
+  './book.html', './book.js', './agreement.html', './agreement.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];
 
@@ -16,6 +16,10 @@ self.addEventListener('activate', (e) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+  // Reload open app windows so two code versions never sync against each other.
+  // Not inside waitUntil: a frozen background tab must never hold up activation.
+  self.clients.matchAll({ type: 'window' })
+    .then((wins) => wins.forEach((w) => w.navigate(w.url).catch(() => {})));
 });
 
 self.addEventListener('fetch', (e) => {

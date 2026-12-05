@@ -13,7 +13,8 @@ Plain HTML/CSS/JS (no build step), Firebase Auth (Google) + Cloud Firestore (off
 | `index.html`, `app.js`, `styles.css` | Photographer app (bookings, payments, packages, calendar, settings) |
 | `cloud.js` | Google sign-in and Firestore sync for the photographer app |
 | `book.html`, `book.js` | Public client booking page |
-| `firestore.rules.template` | Security rules: owners read/write everything; public reads `public/*` and can only create validated `requests` |
+| `agreement.html`, `agreement.js` | Per-booking agreement page the client reviews and confirms (`agreement.html#<shareId>`) |
+| `firestore.rules.template` | Security rules: owners read/write everything; public reads `public/*`, can only create validated `requests`, can `get` (not list) an agreement and only add its confirmation |
 | `deploy.mjs` | Renders `firestore.rules` from the template + `owners.json`, then deploys |
 | `sw.js`, `manifest.webmanifest` | Offline support and install-to-home-screen |
 
@@ -22,6 +23,8 @@ Plain HTML/CSS/JS (no build step), Firebase Auth (Google) + Cloud Firestore (off
 - `public/catalog` — studio name, packages, add-ons, public settings
 - `public/availability` — `{ days: { 'YYYY-MM-DD': 'busy' | 'blocked' } }`, no client details
 - `requests/{id}` — client booking requests (create-only for the public)
+- `agreements/{shareId}` — mirror of a shared booking: `content` + `hash` (what the client confirms), `ledger` (payments/status, no re-confirm needed), `confirmedHash/At/Name` (written by the client)
+- `public/terms` — booking terms shown on agreements (own doc so older app versions never overwrite it)
 
 ## Deploy
 Owner emails live in `owners.json` (git-ignored, so they never reach this public repo). Copy `owners.example.json` to `owners.json` and list the Google accounts allowed in, then:

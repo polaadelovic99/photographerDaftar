@@ -4,8 +4,9 @@
 const KEY = 'daftar-v1';
 const CLOUD = !!window.FIREBASE_CONFIG;
 let cloudRequests = [];
-const cloudState = { bookings: false, catalog: false };
-const SETTING_DEFAULTS = { studioName: 'Mena Mokble', depositPercent: 30, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [] };
+let cloudAgreements = [];
+const cloudState = { bookings: false, catalog: false, terms: false };
+const SETTING_DEFAULTS = { studioName: 'Mena Mokble', depositPercent: 30, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [], terms: '' };
 
 const STATUSES = {
   tentative: { label: 'مبدئي', cls: 'st-tentative' },
@@ -139,6 +140,112 @@ function totals(b) {
   const total = num(b.agreedPrice) + addons + num(b.extraFees) - num(b.discount);
   const paid = (b.payments || []).reduce((s, p) => s + num(p.amount), 0);
   return { addons, total, paid, remaining: total - paid };
+}
+
+/* ================= Client agreement link =================
+   A booking with a shareId is mirrored (by cloud.js) to agreements/{shareId}, which anyone holding
+   the link can read. "content" is what the client confirms; its hash pins the exact version.
+   "ledger" (payments, status) changes freely without asking the client to confirm again. */
+function newShareId() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  return [...crypto.getRandomValues(new Uint8Array(22))].map((x) => abc[x % abc.length]).join('');
+}
+function hashStr(str) { // cyrb53: a version fingerprint, not a security measure (the rules compare it verbatim)
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+}
+const confirmations = (b) => b.confirmations || [];
+function agreementContent(b) {
+  const t = totals(b);
+  const conf = confirmations(b);
+  return {
+    studio: db.settings.studioName || '',
+    eventType: b.eventType || '', groom: b.groom || '', bride: b.bride || '',
+    date: b.date || '', startTime: b.startTime || '', endTime: b.endTime || '',
+    venue: b.venue || '', address: b.address || '', prep: b.prep || '',
+    pkgName: b.pkgName || '',
+    includes: (b.includes || []).map((k) => INC_LABEL[k] || k),
+    pkgDetails: b.pkgDetails ? PKG_FIELDS.filter(([k]) => b.pkgDetails[k]).map(([k, l]) => ({ label: l, value: String(b.pkgDetails[k]) })) : [],
+    agreedPrice: num(b.agreedPrice),
+    addons: (b.addons || []).map((a) => ({ name: a.name || 'إضافة', price: num(a.price) })),
+    extraFees: num(b.extraFees), discount: num(b.discount), total: t.total,
+    deliveryDue: b.deliveryDue || '',
+    clientNotes: b.clientNotes || '',
+    // Terms stay live until the client first agrees; after that they are the ones the client agreed to.
+    terms: conf.length ? (b.terms ?? '') : (db.settings.terms || ''),
+  };
+}
+function agreementLedger(b) {
+  const t = totals(b);
+  return {
+    status: b.status || 'tentative',
+    payments: (b.payments || []).slice().sort((x, y) => (x.date || '').localeCompare(y.date || ''))
+      .map((p) => ({ kind: PAY_KINDS[p.kind] || 'دفعة', amount: num(p.amount), method: p.method || '', date: p.date || '' })),
+    paid: t.paid, remaining: t.remaining,
+    ownerPhone: db.settings.ownerPhone || '',
+  };
+}
+function agreementDoc(b) {
+  const content = agreementContent(b);
+  return { content, hash: hashStr(JSON.stringify(content)), ledger: agreementLedger(b) };
+}
+window.agreementDoc = agreementDoc;
+const agreementUrl = (b) => new URL('agreement.html', location.href.split('#')[0]).href + '#' + b.shareId;
+// 'none' | 'ok' (client agreed to exactly what is shown now) | 'changed' (edited after the client agreed)
+function agreementStatus(b) {
+  const conf = confirmations(b);
+  if (!conf.length) return { state: 'none' };
+  const hash = agreementDoc(b).hash;
+  const match = conf.filter((c) => c.hash === hash).pop();
+  return match ? { state: 'ok', c: match } : { state: 'changed', c: conf[conf.length - 1] };
+}
+function agreementCard(b) {
+  if (!CLOUD) return '';
+  if (!b.shareId) {
+    return `<section class="card no-print agree-card"><h2>لينك الاتفاق للعميل</h2>
+      <p class="muted">لينك فيه كل اللي اتفقتوا عليه (الميعاد، الباكدج، السعر، الدفعات، الشروط). العميل يراجعه ويدوس "أوافق" — وده يبقى المرجع لو حصل أي خلاف.</p>
+      <button type="button" class="btn btn-primary" data-act="mkshare">اعمل لينك الاتفاق</button>
+    </section>`;
+  }
+  const st = agreementStatus(b);
+  const when = (c) => `${new Date(c.at).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' })} الساعة ${new Date(c.at).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}`;
+  const status = st.state === 'ok'
+    ? `<div class="agree-st ok">✓ العميل وافق على الاتفاق — <b>${esc(st.c.name)}</b> · ${when(st.c)}</div>`
+    : st.state === 'changed'
+      ? `<div class="agree-st warn">⚠ عدّلت الاتفاق بعد ما العميل وافق (${when(st.c)}). ابعتله اللينك تاني علشان يوافق على النسخة الجديدة.</div>`
+      : '<div class="agree-st">لسه العميل ما وافقش على الاتفاق.</div>';
+  return `<section class="card no-print agree-card"><h2>لينك الاتفاق للعميل</h2>
+    ${status}
+    <div class="linkbox num">${esc(agreementUrl(b))}</div>
+    <div class="actions">
+      <button type="button" class="btn btn-wa" data-act="sendshare">${I.chat} ابعته للعميل</button>
+      <button type="button" class="btn btn-ghost" data-act="copyshare">انسخ</button>
+      <a class="btn btn-ghost" href="${esc(agreementUrl(b))}" target="_blank" rel="noopener">افتح</a>
+      <button type="button" class="btn btn-ghost" data-act="rmshare">اقفل اللينك</button>
+    </div>
+    ${confirmations(b).length > 1 ? `<details class="agree-hist"><summary>كل الموافقات (${confirmations(b).length})</summary>${confirmations(b).map((c) => `<div class="sub">${esc(c.name)} · ${when(c)}</div>`).join('')}</details>` : ''}
+  </section>`;
+}
+// Copy client confirmations from agreements/* into their bookings (kept even if the link is closed later).
+function ingestAgreements(list) {
+  let changed = false;
+  for (const a of list) {
+    if (!a.confirmedHash || !a.confirmedAt) continue;
+    const b = db.bookings.find((x) => x.shareId === a.id);
+    if (!b) continue;
+    if (confirmations(b).some((c) => c.at === a.confirmedAt && c.hash === a.confirmedHash)) continue;
+    const content = a.confirmedHash === a.hash ? a.content : null;
+    b.confirmations = [...confirmations(b), { at: a.confirmedAt, name: a.confirmedName || '', hash: a.confirmedHash, content }];
+    b.terms = content ? (content.terms || '') : (b.terms ?? (db.settings.terms || ''));
+    changed = true;
+  }
+  if (changed) { save(); softRender(); }
 }
 
 let toastTimer;
@@ -513,6 +620,7 @@ function viewBookingForm(view, id, params) {
       </div>
       ${field('extraFees', 'مصاريف زيادة (مواصلات، محافظة تانية…)', b.extraFees, 'type="text" inputmode="decimal" class="ltr" placeholder="0"')}
       <div class="total-line"><span>الإجمالي</span><b id="totalOut">0 ج.م</b></div>
+      <label class="field" style="margin-top:14px"><span>اتفاقات تانية تظهر للعميل في لينك الاتفاق</span><textarea name="clientNotes" rows="3" placeholder="مثلًا: السيشن في جنينة … · التسليم على فلاشة العميل · الدفعة التانية قبل الفرح بأسبوع">${esc(b.clientNotes || '')}</textarea></label>
     </section>
 
     ${existing ? '' : `<section class="card fsec"><h2>العربون</h2>
@@ -529,7 +637,7 @@ function viewBookingForm(view, id, params) {
       <label class="field" style="margin-top:14px"><span>آخر ميعاد لتسليم الشغل</span><input name="deliveryDue" type="date" value="${esc(b.deliveryDue)}"></label>
     </section>
 
-    <section class="card fsec"><h2>ملاحظات</h2>
+    <section class="card fsec"><h2>ملاحظات ليك بس</h2>
       <textarea name="notes" rows="4" placeholder="طلبات العميل، لقطات معينة، ناس مهمين لازم يتصوروا…">${esc(b.notes)}</textarea>
     </section>
 
@@ -595,7 +703,7 @@ function viewBookingForm(view, id, params) {
       date: g('date'), startTime: g('startTime'), endTime: g('endTime'), venue: g('venue'), address: g('address'),
       mapLink: g('mapLink'), prep: g('prep'), packageId: g('packageId'), includes: fd.getAll('includes'),
       agreedPrice: num(g('agreedPrice')), discount: num(g('discount')), extraFees: num(g('extraFees')),
-      status: g('status') || 'tentative', deliveryDue: g('deliveryDue'), notes: g('notes'),
+      status: g('status') || 'tentative', deliveryDue: g('deliveryDue'), notes: g('notes'), clientNotes: g('clientNotes'),
     });
     const an = fd.getAll('addonName'), ap = fd.getAll('addonPrice');
     b.addons = an.map((n, i) => ({ name: String(n).trim(), price: num(ap[i]) })).filter((a) => a.name || a.price);
@@ -639,6 +747,7 @@ function summaryText(b) {
   lines.push(`💰 الإجمالي: ${money(t.total)}`);
   lines.push(`✅ المدفوع: ${money(t.paid)}`);
   if (t.remaining > 0) lines.push(`⏳ الباقي: ${money(t.remaining)}`);
+  if (b.shareId) lines.push('', `📄 كل تفاصيل الاتفاق: ${agreementUrl(b)}`);
   lines.push('', `— ${db.settings.studioName}`);
   return lines.join('\n');
 }
@@ -720,7 +829,10 @@ function viewBookingDetail(view, id) {
       <div class="rows">${row('آخر ميعاد للتسليم', b.deliveryDue ? `${shortDate(b.deliveryDue)}${late ? ' <span class="pill st-late">متأخر</span>' : ''}` : 'مش محدد')}</div>
     </section>
 
-    ${b.notes ? `<section class="card"><h2>ملاحظات</h2><div class="notes">${esc(b.notes)}</div></section>` : ''}
+    ${b.clientNotes ? `<section class="card"><h2>اتفاقات تانية</h2><div class="notes">${esc(b.clientNotes)}</div></section>` : ''}
+    ${b.notes ? `<section class="card no-print"><h2>ملاحظات ليك بس</h2><div class="notes">${esc(b.notes)}</div></section>` : ''}
+
+    ${agreementCard(b)}
 
     <div class="actions no-print">
       <button type="button" class="btn btn-wa" data-act="share">${I.chat} ابعت ملخص الحجز للعميل</button>
@@ -755,6 +867,26 @@ function viewBookingDetail(view, id) {
     if (act === 'delete' && confirm(`تمسح حجز ${names(b)} نهائيًا؟ مش هينفع ترجّعه.`)) {
       db.bookings = db.bookings.filter((x) => x.id !== b.id);
       save(); toast('الحجز اتمسح'); location.hash = '#/bookings';
+    }
+    if (act === 'mkshare') {
+      b.shareId = newShareId();
+      commit('لينك الاتفاق جاهز ✓');
+      return;
+    }
+    if (act === 'copyshare') navigator.clipboard?.writeText(agreementUrl(b)).then(() => toast('اللينك اتنسخ ✓'), () => toast(agreementUrl(b)));
+    if (act === 'sendshare') {
+      const who = (b.groom || b.bride || '').trim();
+      const st = agreementStatus(b).state;
+      const text = `أهلًا${who ? ' ' + who : ''} 👋\n${st === 'changed' ? 'عدّلنا تفاصيل اتفاق الحجز. ' : ''}ده لينك اتفاق حجز ${b.eventType} يوم ${longDate(b.date)} — فيه كل اللي اتفقنا عليه: الميعاد، الباكدج، السعر، والدفعات.\nراجعه ولو كله تمام دوس «أنا موافق»:\n${agreementUrl(b)}\n\n— ${db.settings.studioName}`;
+      const phone = b.phone1 || b.phone2;
+      if (phone) window.open(waLink(phone, text), '_blank');
+      else if (navigator.share) navigator.share({ text }).catch(() => {});
+      else navigator.clipboard?.writeText(text).then(() => toast('الرسالة اتنسخت'));
+    }
+    if (act === 'rmshare' && confirm('تقفل لينك الاتفاق؟ العميل مش هيقدر يفتحه تاني. الموافقات اللي فاتت هتفضل متسجلة هنا.')) {
+      delete b.shareId;
+      commit('اللينك اتقفل');
+      return;
     }
     if (act === 'share') {
       const text = summaryText(b);
@@ -974,6 +1106,11 @@ function viewSettings(view) {
       </div>
     </section>` : ''}
 
+    ${CLOUD ? `<section class="card fsec"><h2>شروط الحجز</h2>
+      <p class="muted">بتظهر للعميل تحت كل لينك اتفاق، وبيوافق عليها مع التفاصيل. لما العميل يوافق، الشروط اللي وافق عليها بتتثبت في الحجز بتاعه حتى لو غيّرتها هنا بعدين.</p>
+      <label class="field"><span>الشروط (كل شرط في سطر)</span><textarea name="terms" rows="6" placeholder="مثلًا:\nالعربون بيأكد الحجز ومش بيرجع لو الحجز اتلغى من العميل.\nباقي المبلغ يتدفع يوم المناسبة.\nالصور بتتسلم في المعاد المكتوب فوق.">${esc(s.terms || '')}</textarea></label>
+    </section>` : ''}
+
     <section class="card fsec"><h2>النسخة الاحتياطية</h2>
       <p class="muted">${CLOUD ? 'الداتا متسجلة أونلاين ومتزامنة على كل أجهزتك. النسخة الاحتياطية زيادة أمان — نزّل واحدة كل فترة.' : 'الداتا متسجلة على الجهاز ده بس (مش أونلاين). نزّل نسخة احتياطية كل فترة واحفظها في Files / iCloud / Google Drive — ولو غيّرت الموبايل أو عاوز تنقل الداتا للكمبيوتر، استرجعها من هنا.'}</p>
       <div class="rows">${row('آخر نسخة', s.lastBackup ? new Date(s.lastBackup).toLocaleDateString('ar-EG-u-nu-latn') : 'لسه ما اتاخدتش')}${row('عدد الحجوزات', db.bookings.length)}</div>
@@ -1003,7 +1140,7 @@ function viewSettings(view) {
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
-    <p class="muted small center">Mena Mokble · نسخة 1.1</p>
+    <p class="muted small center">Mena Mokble · نسخة 1.2</p>
   </div>`;
 
   view.onchange = (e) => {
@@ -1014,6 +1151,7 @@ function viewSettings(view) {
     if (n === 'maxPerDay') { s.maxPerDay = Math.min(10, Math.max(1, Math.round(num(e.target.value)) || 1)); e.target.value = s.maxPerDay; save(); toast('اتحفظ ✓'); }
     if (n === 'horizonDays') { s.horizonDays = Math.min(1095, Math.max(14, Math.round(num(e.target.value)) || 365)); e.target.value = s.horizonDays; save(); toast('اتحفظ ✓'); }
     if (n === 'showPrices') { s.showPrices = e.target.checked; save(); toast('اتحفظ ✓'); }
+    if (n === 'terms') { s.terms = e.target.value.trim().slice(0, 3000); save(); toast('اتحفظ ✓'); }
     if (e.target.id === 'importFile') {
       const file = e.target.files[0];
       if (!file) return;
@@ -1152,14 +1290,14 @@ function adoptBookings(list) {
   normalize(db);
 }
 function cloudSettled() {
-  if (cloudState.bookings && cloudState.catalog) window.Cloud.push(db); // diff only; also refreshes public availability
+  if (cloudState.bookings && cloudState.catalog && cloudState.terms) window.Cloud.push(db, false); // derived docs only (availability, agreement pages)
   saveLocal();
   softRender();
 }
 if (CLOUD) {
   window.addEventListener('cloud:auth', () => {
-    cloudState.bookings = cloudState.catalog = false;
-    cloudRequests = []; updateBadge(); render();
+    cloudState.bookings = cloudState.catalog = cloudState.terms = false;
+    cloudRequests = []; cloudAgreements = []; updateBadge(); render();
   });
   window.addEventListener('cloud:catalog', (e) => {
     if (e.detail) applyCatalog(e.detail); // null = first run: local catalog gets uploaded by push()
@@ -1175,18 +1313,27 @@ if (CLOUD) {
     adoptBookings(list);
     cloudState.bookings = true;
     cloudSettled();
+    ingestAgreements(cloudAgreements);
   });
   window.addEventListener('cloud:requests', (e) => { cloudRequests = e.detail; updateBadge(); softRender(); });
+  window.addEventListener('cloud:terms', (e) => {
+    db.settings.terms = e.detail;
+    cloudState.terms = true;
+    cloudSettled();
+  });
+  window.addEventListener('cloud:agreements', (e) => { cloudAgreements = e.detail; if (cloudState.bookings) ingestAgreements(cloudAgreements); });
   window.addEventListener('cloud:error', (e) => {
     console.error(e.detail);
     if (e.detail && e.detail.code === 'permission-denied') toast('مفيش صلاحية — اتأكد إنك داخل بحساب المصوّر');
+    if (e.detail && e.detail.code === 'write-brake') toast('المزامنة وقفت مؤقتًا — اقفل الأبلكيشن وافتحه تاني');
   });
 }
 
 /* ================= Boot ================= */
 $$('[data-icon]').forEach((el) => el.insertAdjacentHTML('afterbegin', `<i class="ico">${I[el.dataset.icon]}</i>`));
 window.addEventListener('hashchange', render);
-window.addEventListener('storage', (e) => { if (e.key === KEY) { db = load(); render(); } });
+// Local-only mode syncs tabs through storage; with the cloud on, Firestore keeps every tab current.
+if (!CLOUD) window.addEventListener('storage', (e) => { if (e.key === KEY) { db = load(); render(); } });
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

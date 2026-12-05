@@ -397,6 +397,7 @@ dialog.sheet::backdrop { background: rgba(10, 12, 18, .6); -webkit-backdrop-filt
 /* ---------- Print (receipt) ---------- */
 .print-only { display: none; }
 @media print {
+  :root { --bg: #fff; --surface: #fff; --surface-2: #f1f1f1; --ink: #000; --ink-2: #333; --ink-3: #555; --line: #ccc; }
   .nav, .no-print, .page-head, .toast { display: none !important; }
   .view { margin: 0 !important; padding: 0 !important; }
   body { background: #fff; color: #000; }
@@ -485,3 +486,19 @@ button.day { font: inherit; cursor: pointer; }
 body.public .day.past { background: transparent; color: var(--ink-3); opacity: .5; }
 .tag.demo { background: rgba(232, 131, 131, .14); color: var(--danger); }
 .demo-box { border-color: rgba(232, 131, 131, .35); }
+
+/* ---------- Agreement link ---------- */
+.agree-st { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--ink-2); font-size: 14px; line-height: 1.7; }
+.agree-st.ok { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
+.agree-st.warn { background: color-mix(in srgb, #E5B27A 14%, transparent); color: #E5B27A; }
+.agree-hist { margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.agree-hist summary { cursor: pointer; }
+.agree-hist .sub { padding: 4px 0; }
+body.agreement .d-hero .pill { margin-top: 10px; display: inline-block; }
+body.agreement .d-hero { text-align: center; margin: 4px 0 18px; }
+.agree-form .warn-box { margin: 0 0 12px; }
+.agree-done { text-align: center; padding: 24px 20px; }
+.agree-done h2 { font-size: 20px !important; color: var(--ink) !important; margin: 10px 0 4px !important; }
+.agree-done p { margin: 4px 0; }
+.agree-actions { justify-content: center; margin: 14px 0; }
+.terms { line-height: 1.9; }
