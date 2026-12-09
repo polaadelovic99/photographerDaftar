@@ -270,6 +270,17 @@ select {
 }
 input[type="date"], input[type="time"] { direction: ltr; text-align: right; }
 input::-webkit-date-and-time-value { text-align: right; }
+/* Our own label over the native value (see dtEnhance in app.js). */
+.dt { position: relative; display: block; }
+.dt > input { color: transparent; cursor: pointer; }
+.dt > input::-webkit-datetime-edit { color: transparent; }
+.dt > input::-webkit-date-and-time-value { color: transparent; }
+.dt > input::-webkit-calendar-picker-indicator { opacity: 0; position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }
+.dt-show {
+  position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px;
+  pointer-events: none; color: var(--ink); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dt-show.dt-empty { color: var(--ink-3, var(--ink-2)); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }

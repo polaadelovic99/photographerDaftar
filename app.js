@@ -1231,7 +1231,7 @@ function viewSettings(view) {
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
-    <p class="muted small center">Mena Mokble · نسخة 1.2</p>
+    <p class="muted small center">Mena Mokble · نسخة 1.3</p>
   </div>`;
 
   view.onchange = (e) => {
@@ -1428,6 +1428,43 @@ if (CLOUD) {
     if (e.detail && e.detail.code === 'write-brake') toast('المزامنة وقفت مؤقتًا — اقفل الأبلكيشن وافتحه تاني');
   });
 }
+
+/* ================= Date/time inputs =================
+   iOS draws the native value in the phone's locale; on an Arabic phone the
+   hidden RTL marks inside "23/12/2026" scramble it in an LTR box. Hide the
+   native text and draw our own label on top; the tap still opens the picker. */
+function dtLabel(inp) {
+  const v = inp.value;
+  if (!v) return inp.type === 'date' ? 'اختار التاريخ' : 'اختار الساعة';
+  return inp.type === 'date' ? longDate(v) : fmtTime(v);
+}
+function dtSync(inp) {
+  const show = inp.nextElementSibling;
+  if (!show || !show.classList.contains('dt-show')) return;
+  show.textContent = dtLabel(inp);
+  show.classList.toggle('dt-empty', !inp.value);
+}
+function dtEnhance(root) {
+  root.querySelectorAll('input[type="date"]:not([data-dt]), input[type="time"]:not([data-dt])').forEach((inp) => {
+    inp.dataset.dt = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'dt';
+    inp.replaceWith(wrap);
+    wrap.append(inp);
+    wrap.insertAdjacentHTML('beforeend', '<span class="dt-show" aria-hidden="true"></span>');
+    dtSync(inp);
+  });
+}
+['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => {
+  if (e.target.dataset && e.target.dataset.dt) dtSync(e.target);
+}, true));
+// Desktop Chrome: open the calendar on any click, not only on the small icon.
+document.addEventListener('click', (e) => {
+  const inp = e.target.closest && e.target.closest('input[data-dt]');
+  if (inp && inp.showPicker && matchMedia('(pointer: fine)').matches) { try { inp.showPicker(); } catch (_) {} }
+});
+new MutationObserver(() => dtEnhance(document)).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('reset', (e) => setTimeout(() => e.target.querySelectorAll('input[data-dt]').forEach(dtSync)), true);
 
 /* ================= Boot ================= */
 $$('[data-icon]').forEach((el) => el.insertAdjacentHTML('afterbegin', `<i class="ico">${I[el.dataset.icon]}</i>`));
