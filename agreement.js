@@ -92,8 +92,8 @@ function render() {
 
   view.innerHTML = `<div class="page pub">
     <header class="pub-head">
-      <div class="brand-mark" aria-hidden="true"></div>
-      <div><div class="pub-studio">${esc(c.studio || 'Mena Mokble')}</div><div class="muted small">اتفاق حجز</div></div>
+      <img class="pub-logo" src="icons/logo.png" alt="${esc(c.studio || 'Mena Mokble')}" width="594" height="190">
+      <div><div class="muted small">اتفاق حجز</div></div>
     </header>
 
     <section class="d-hero">
@@ -180,7 +180,7 @@ function pdfLayout(a) {
   const ok = a.confirmedHash && a.confirmedHash === a.hash;
   const remaining = Number(l.remaining) || 0;
   return `<div class="pdf-doc" dir="rtl">
-    <div class="pdf-head"><div><div class="pdf-studio">${esc(c.studio || 'Mena Mokble')}</div><div class="pdf-sub">اتفاق حجز ${esc(c.eventType)}</div></div>
+    <div class="pdf-head"><div><img class="pdf-logo" src="icons/logo.png" alt="${esc(c.studio || 'Mena Mokble')}"><div class="pdf-sub">اتفاق حجز ${esc(c.eventType)}</div></div>
       <div class="pdf-date">${a.updatedAtMs ? 'آخر تحديث: ' + stamp(a.updatedAtMs) : ''}</div></div>
     <h1>${esc(names(c))}</h1>
     <table>${r('المناسبة', esc(c.eventType))}${r('اليوم', longDate(c.date))}${r('الوقت', time)}${r('المكان', esc(c.venue))}${r('العنوان', esc(c.address))}${r('التجهيزات والسيشن', esc(c.prep).replace(/\n/g, '<br>'))}</table>
@@ -208,6 +208,7 @@ async function buildPdf() {
   host.innerHTML = pdfLayout(data);
   document.body.append(host);
   try {
+    await Promise.all([...host.querySelectorAll('img')].map((im) => im.decode().catch(() => {}))); // logo in the header
     const canvas = await window.html2canvas(host.firstElementChild, { scale: 2, backgroundColor: '#ffffff', logging: false });
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });

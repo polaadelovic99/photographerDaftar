@@ -1,9 +1,9 @@
 // Offline support: app files network-first; fonts + Firebase SDK cache-first; live APIs untouched.
-const CACHE = 'daftar-v18';
+const CACHE = 'daftar-v20';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './cloud.js', './firebase-config.js',
   './book.html', './book.js', './agreement.html', './agreement.js', './manifest.webmanifest',
-  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
+  './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable.png', './icons/logo.png'
 ];
 
 self.addEventListener('install', (e) => {

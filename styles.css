@@ -91,6 +91,16 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .brand-mark::before, .empty-mark::before { content: 'MM'; }
 .empty-mark { border-radius: 20px; font-size: 22px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Mena's logo (icons/logo.png): a grey badge, so it only needs rounded corners. */
+.brand-logo, .home-logo img, .gate-logo img, .pub-logo, .pdf-logo { display: block; height: auto; border-radius: 8px; }
+.brand-logo { width: 100%; max-width: 200px; }
+.home-logo { margin: 0 0 6px; line-height: 0; }
+.home-logo img { width: 190px; max-width: 60vw; }
+.gate-logo { margin: 0 auto 16px; line-height: 0; }
+.gate-logo img { width: 260px; max-width: 80vw; margin: 0 auto; }
+.pub-logo { width: 150px; flex: none; }
+.pdf-logo { width: 190px; border-radius: 6px; margin-bottom: 6px; }
 .brand-name { font-family: var(--display); font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; direction: ltr; }
 
 .only-mobile { }
