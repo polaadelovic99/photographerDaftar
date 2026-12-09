@@ -5,8 +5,9 @@ const KEY = 'daftar-v1';
 const CLOUD = !!window.FIREBASE_CONFIG;
 let cloudRequests = [];
 let cloudAgreements = [];
+let migrationPending = false;
 const cloudState = { bookings: false, catalog: false, terms: false };
-const SETTING_DEFAULTS = { studioName: 'Mena Mokble', depositPercent: 30, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [], terms: '' };
+const SETTING_DEFAULTS = { studioName: 'Mena Mokble', depositPercent: 0, pkgSeed: 0, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [], terms: '' };
 
 const STATUSES = {
   tentative: { label: 'مبدئي', cls: 'st-tentative' },
@@ -15,9 +16,12 @@ const STATUSES = {
   delivered: { label: 'اتسلّم', cls: 'st-delivered' },
   cancelled: { label: 'ملغي', cls: 'st-cancelled' },
 };
-const EVENT_TYPES = ['فرح', 'خطوبة', 'كتب كتاب', 'حنّة', 'سيشن ميكب', 'سيشن خارجي', 'عيد ميلاد', 'مناسبة تانية'];
+const EVENT_TYPES = ['فرح', 'خطوبة', 'كتب كتاب', 'حنّة', 'سيشن خارجي', 'سيشن كاجول', 'سيشن ميكب', 'عيد ميلاد', 'مناسبة تانية'];
+const pkgType = (p) => p.eventType || 'فرح'; // packages from before event types were all wedding packages
+const pkgsFor = (type) => db.packages.filter((p) => pkgType(p) === type);
 const INCLUDES = [
   ['photos', 'تصوير'], ['session', 'سيشن'], ['hall', 'قاعة'], ['flash', 'فلاشة بكل الصور'],
+  ['outdoor', 'سيشن خارجي'], ['link', 'الصور على لينك'],
   ['photobook', 'فوتوبوك'], ['poster', 'تابلوه خشب'], ['makeup', 'سيشن ميكب'], ['video', 'فيديو'],
   ['album', 'ألبوم'], ['promo', 'برومو / هايلايت'], ['reels', 'ريلز'], ['drone', 'درون'],
 ];
@@ -227,8 +231,10 @@ function agreementCard(b) {
       <button type="button" class="btn btn-wa" data-act="sendshare">${I.chat} ابعته للعميل</button>
       <button type="button" class="btn btn-ghost" data-act="copyshare">انسخ</button>
       <a class="btn btn-ghost" href="${esc(agreementUrl(b))}" target="_blank" rel="noopener">افتح</a>
+      <a class="btn btn-ghost" href="#/booking/${b.id}/edit">${I.edit} عدّل الاتفاق</a>
       <button type="button" class="btn btn-ghost" data-act="rmshare">اقفل اللينك</button>
     </div>
+    <p class="hint">أي تعديل في الميعاد أو الباكدج أو السعر بيظهر للعميل في نفس اللينك، ويطلب منه يوافق تاني.</p>
     ${confirmations(b).length > 1 ? `<details class="agree-hist"><summary>كل الموافقات (${confirmations(b).length})</summary>${confirmations(b).map((c) => `<div class="sub">${esc(c.name)} · ${when(c)}</div>`).join('')}</details>` : ''}
   </section>`;
 }
@@ -286,14 +292,52 @@ function openSheet(inner, onSubmit) {
   return dlg;
 }
 
+// In-app confirm. window.confirm() is silently answered "no" in some iPhone home-screen apps
+// and in-app browsers, which made every delete button look dead.
+function ask(msg, { ok = 'أيوه، امسح', danger = true } = {}) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const dlg = openSheet(`<p class="ask-msg">${esc(msg)}</p>
+      <div class="sheet-actions"><button class="btn ${danger ? 'btn-danger-solid' : 'btn-primary'}" type="submit">${esc(ok)}</button><button type="button" class="btn btn-ghost" data-close>لأ، رجوع</button></div>`,
+    () => { answer = true; });
+    dlg.addEventListener('close', () => resolve(answer));
+  });
+}
+
 /* ================= Store ================= */
-function defaultPackages() {
-  const base = { photoCount: 'كل الصور على فلاشة', hours: '', photographers: '', videoDesc: '', notes: '' };
+const PKG_SEED = 2; // bump when the shipped price list grows; migratePackages adds what is new
+function weddingPackages() {
+  const base = { eventType: 'فرح', photoCount: 'كل الصور على فلاشة', hours: '', photographers: '', videoDesc: '', notes: '' };
   return [
     { ...base, id: uid(), name: 'الباكدج الأولى', price: 7000, includes: ['photos', 'session', 'hall', 'flash'], albumDesc: '', extra: '' },
     { ...base, id: uid(), name: 'الباكدج التانية', price: 8000, includes: ['photos', 'session', 'hall', 'flash', 'photobook', 'poster'], albumDesc: 'فوتوبوك هاند ميد 4 صفحات 30×45', extra: 'تابلوه خشب 40×50' },
     { ...base, id: uid(), name: 'الباكدج التالتة', price: 9000, includes: ['photos', 'session', 'hall', 'flash', 'photobook', 'poster'], albumDesc: 'فوتوبوك هاند ميد 4 صفحات 30×60', extra: 'تابلوه خشب 50×70' },
   ];
+}
+// Price list v2 (Dec 2026). Types not listed here (كتب كتاب، سيشن كاجول، عيد ميلاد، مناسبة تانية) are priced per deal.
+function morePackages() {
+  const P = (eventType, name, price, includes, more = {}) => ({ id: uid(), eventType, name, price, includes, photoCount: '', albumDesc: '', extra: '', videoDesc: '', hours: '', photographers: '', notes: '', ...more });
+  return [
+    P('خطوبة', 'الباكدج الأولى', 5500, ['photos', 'session', 'hall', 'flash'], { photoCount: 'الصور على فلاشة' }),
+    P('خطوبة', 'الباكدج التانية', 6500, ['photos', 'session', 'hall', 'flash', 'photobook', 'poster'], { photoCount: 'الصور على فلاشة', albumDesc: 'فوتوبوك 4 صفحات 30×45', extra: 'صورة خشب 30×40' }),
+    P('حنّة', 'الباكدج الأولى', 2500, ['photos', 'hall', 'flash'], { photoCount: 'الصور على فلاشة' }),
+    P('حنّة', 'الباكدج التانية', 5000, ['photos', 'session', 'hall', 'flash'], { photoCount: 'فلاشة عليها الصور' }),
+    P('سيشن خارجي', 'الباكدج الأولى', 4000, ['outdoor', 'link'], { photoCount: 'الصور على لينك' }),
+    P('سيشن خارجي', 'الباكدج التانية', 5000, ['outdoor', 'photobook', 'poster', 'link'], { photoCount: 'باقي الصور على لينك', albumDesc: 'فوتوبوك 4 صفحات 30×45', extra: 'صورة خشب 50×40' }),
+    P('سيشن ميكب', 'سيشن ميكب في السنتر', 1000, ['makeup']),
+    P('سيشن ميكب', 'سيشن ميكب في الفندق', 2000, ['makeup']),
+  ];
+}
+function defaultPackages() { return [...weddingPackages(), ...morePackages()]; }
+// Brings an older price list up to PKG_SEED. Returns true when it changed something.
+function migratePackages(d) {
+  if ((d.settings.pkgSeed || 0) >= PKG_SEED) return false;
+  d.packages.forEach((p) => { if (!p.eventType) p.eventType = 'فرح'; });
+  const have = new Set(d.packages.map((p) => pkgType(p)));
+  d.packages.push(...morePackages().filter((p) => !have.has(p.eventType)));
+  d.settings.depositPercent = 0; // the photographer agrees the deposit per booking
+  d.settings.pkgSeed = PKG_SEED;
+  return true;
 }
 function defaultAddons() {
   return [
@@ -304,7 +348,7 @@ function defaultAddons() {
 function seed() {
   return {
     v: 1,
-    settings: { ...SETTING_DEFAULTS, blockedDays: [] },
+    settings: { ...SETTING_DEFAULTS, blockedDays: [], pkgSeed: PKG_SEED },
     packages: defaultPackages(),
     addonPresets: defaultAddons(),
     bookings: [],
@@ -316,6 +360,7 @@ function normalize(d) {
   // Replace the placeholder packages shipped in v1.0 with the real price list.
   if (d.packages.length && d.packages.every((p) => String(p.notes || '').startsWith('مثال'))) d.packages = defaultPackages();
   if (!Array.isArray(d.addonPresets)) d.addonPresets = defaultAddons();
+  if (!CLOUD) migratePackages(d); // with the cloud on, applyCatalog migrates the shared copy
   d.bookings = Array.isArray(d.bookings) ? d.bookings : [];
   d.bookings.forEach((b) => {
     b.payments = b.payments || []; b.addons = b.addons || []; b.includes = b.includes || []; b.stages = b.stages || {};
@@ -383,7 +428,7 @@ function render() {
     else if (a === 'booking' && b) viewBookingDetail(view, b);
     else if (a === 'calendar') viewCalendar(view, params);
     else if (a === 'packages') viewPackages(view);
-    else if (a === 'package') viewPackageForm(view, b === 'new' ? null : b);
+    else if (a === 'package') viewPackageForm(view, b === 'new' ? null : b, params);
     else if (a === 'settings') viewSettings(view);
     else notFound(view);
   } catch (e) {
@@ -571,8 +616,16 @@ function viewBookingForm(view, id, params) {
     const rp = db.packages.find((x) => x.id === req.packageId);
     if (rp) { b.packageId = rp.id; b.includes = [...(rp.includes || [])]; b.agreedPrice = rp.price; }
   }
-  const pkgOptions = db.packages.map((p) => `<option value="${p.id}" ${b.packageId === p.id ? 'selected' : ''}>${esc(p.name)} — ${money(p.price)}</option>`).join('');
-  const orphan = b.packageId && !db.packages.some((p) => p.id === b.packageId) ? `<option value="${b.packageId}" selected>${esc(b.pkgName)} (اتمسحت من الباكدجات)</option>` : '';
+  // Only the chosen occasion's packages; a type with none is priced per deal.
+  const pkgField = (type, selId) => {
+    const list = pkgsFor(type);
+    const sel = db.packages.find((p) => p.id === selId);
+    let opts = list.map((p) => `<option value="${p.id}" ${selId === p.id ? 'selected' : ''}>${esc(p.name)} — ${money(p.price)}</option>`).join('');
+    if (selId && !sel) opts += `<option value="${esc(selId)}" selected>${esc(b.pkgName)} (اتمسحت من الباكدجات)</option>`;
+    else if (sel && pkgType(sel) !== type) opts += `<option value="${sel.id}" selected>${esc(sel.name)} — ${esc(pkgType(sel))}</option>`;
+    if (!list.length && !selId) return `<input type="hidden" name="packageId" value=""><p class="hint open-price">${esc(type)}: السعر مفتوح — اكتب السعر اللي اتفقتوا عليه تحت.</p>`;
+    return `<label class="field"><span>باكدج ${esc(type)}</span><select name="packageId"><option value="">— من غير باكدج / اتفاق خاص —</option>${opts}</select></label>`;
+  };
   const dep = db.settings.depositPercent;
 
   view.innerHTML = `<div class="page">
@@ -605,7 +658,7 @@ function viewBookingForm(view, id, params) {
     </section>
 
     <section class="card fsec"><h2>الباكدج والاتفاق</h2>
-      <label class="field"><span>الباكدج</span><select name="packageId"><option value="">— من غير باكدج / اتفاق خاص —</option>${pkgOptions}${orphan}</select></label>
+      <div id="pkgBox">${pkgField(b.eventType, b.packageId)}</div>
       <div class="field"><span>بيشمل إيه</span>
         <div class="chips" id="incChips">${INCLUDES.map(([k, l]) => `<label class="chip"><input type="checkbox" name="includes" value="${k}" ${b.includes.includes(k) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
       </div>
@@ -670,6 +723,16 @@ function viewBookingForm(view, id, params) {
   };
   view.onchange = (e) => {
     if (e.target.name === 'date') checkConflict();
+    if (e.target.name === 'eventType') {
+      const cur = form.packageId.value;
+      const keep = cur && pkgsFor(e.target.value).some((p) => p.id === cur);
+      $('#pkgBox').innerHTML = pkgField(e.target.value, keep ? cur : '');
+      if (cur && !keep) { // the old package belongs to another occasion
+        $$('#incChips input').forEach((cb) => { cb.checked = false; });
+        if (!priceTouched) form.agreedPrice.value = '';
+        calc();
+      }
+    }
     if (e.target.name === 'packageId') {
       const p = db.packages.find((x) => x.id === e.target.value);
       if (p) {
@@ -773,8 +836,7 @@ function viewBookingDetail(view, id) {
   view.innerHTML = `<div class="page detail">
     <header class="page-head">
       <a class="icon-btn" href="#/bookings" aria-label="رجوع">${I.back}</a><div class="grow"></div>
-      <button class="icon-btn" data-act="print" aria-label="طباعة">${I.print}</button>
-      <a class="icon-btn" href="#/booking/${b.id}/edit" aria-label="تعديل">${I.edit}</a>
+      <a class="btn btn-ghost btn-sm" href="#/booking/${b.id}/edit">${I.edit} تعديل الحجز</a>
     </header>
     <div class="print-only print-head"><b>${esc(db.settings.studioName)}</b><span>${longDate(today)}</span></div>
 
@@ -816,7 +878,7 @@ function viewBookingDetail(view, id) {
       ${b.payments.length ? b.payments.slice().sort((x, y) => (x.date || '').localeCompare(y.date || '')).map((p) => `<div class="pay">
         <div class="grow"><div><b>${PAY_KINDS[p.kind] || 'دفعة'}</b> · ${esc(p.method || '')}</div><div class="sub">${shortDate(p.date)}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
         <b class="amt">${money(p.amount)}</b>
-        <button class="icon-btn sm no-print" data-del-pay="${p.id}" aria-label="امسح الدفعة">${I.trash}</button>
+        <button class="icon-btn sm no-print" data-edit-pay="${p.id}" aria-label="عدّل الدفعة">${I.edit}</button>
       </div>`).join('') : '<p class="muted">مفيش دفعات متسجلة.</p>'}
       <button type="button" class="btn btn-ghost btn-sm no-print" data-act="pay">+ سجّل دفعة</button>
       <div class="balance ${t.remaining <= 0 ? 'is-paid' : ''}">
@@ -835,12 +897,43 @@ function viewBookingDetail(view, id) {
     ${agreementCard(b)}
 
     <div class="actions no-print">
+      <a class="btn btn-primary" href="#/booking/${b.id}/edit">${I.edit} تعديل الحجز</a>
       <button type="button" class="btn btn-wa" data-act="share">${I.chat} ابعت ملخص الحجز للعميل</button>
       <button type="button" class="btn btn-danger" data-act="delete">${I.trash} امسح الحجز</button>
     </div>
   </div>`;
 
   const commit = (msg) => { b.updatedAt = Date.now(); save(); render(); if (msg) toast(msg); };
+  // New payment (cur = null) or edit of an existing one.
+  const paySheet = (cur) => {
+    const kind = cur ? cur.kind : b.payments.length ? 'final' : 'deposit'; // new: amount defaults to the full remaining balance
+    const amount = cur ? cur.amount : t.remaining > 0 ? Math.round(t.remaining) : '';
+    const dlg = openSheet(`<h2>${cur ? 'تعديل الدفعة' : 'تسجيل دفعة'}</h2>
+      <label class="field"><span>المبلغ</span><input name="amount" class="ltr" type="text" inputmode="decimal" required value="${esc(amount)}"></label>
+      <div class="chips">${Object.entries(PAY_KINDS).map(([k, l]) => `<label class="chip"><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <div class="grid2" style="margin-top:12px">
+        <label class="field"><span>الطريقة</span><select name="method">${PAY_METHODS.map((m) => `<option ${cur && cur.method === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+        <label class="field"><span>التاريخ</span><input name="date" type="date" value="${esc(cur ? cur.date : todayStr())}"></label>
+      </div>
+      <label class="field"><span>ملاحظة</span><input name="note" placeholder="اختياري" value="${esc(cur ? cur.note : '')}"></label>
+      <div class="sheet-actions"><button class="btn btn-primary" type="submit">حفظ الدفعة</button><button type="button" class="btn btn-ghost" data-close>إلغاء</button></div>
+      ${cur ? `<button type="button" class="btn btn-danger btn-block" data-pay-del style="margin-top:10px">${I.trash} امسح الدفعة</button>` : ''}`,
+    (fd) => {
+      const val = num(fd.get('amount'));
+      if (val <= 0) { toast('اكتب المبلغ'); return false; }
+      const data = { kind: fd.get('kind') || 'installment', amount: val, method: fd.get('method'), date: fd.get('date') || todayStr(), note: String(fd.get('note') || '').trim() };
+      if (cur) Object.assign(cur, data);
+      else {
+        b.payments.push({ id: uid(), ...data });
+        if (b.status === 'tentative') b.status = 'confirmed';
+      }
+      commit(cur ? 'الدفعة اتعدلت ✓' : 'الدفعة اتسجلت ✓');
+    });
+    dlg.querySelector('[data-pay-del]')?.addEventListener('click', () => {
+      dlg.close();
+      ask('تمسح الدفعة دي؟').then((y) => { if (y) { b.payments = b.payments.filter((p) => p.id !== cur.id); commit('الدفعة اتمسحت'); } });
+    });
+  };
 
   view.onchange = (e) => {
     const k = e.target.dataset.stage;
@@ -857,16 +950,15 @@ function viewBookingDetail(view, id) {
       commit('الحالة: ' + STATUSES[b.status].label);
       return;
     }
-    const dp = e.target.closest('[data-del-pay]');
-    if (dp) {
-      if (confirm('تمسح الدفعة دي؟')) { b.payments = b.payments.filter((p) => p.id !== dp.dataset.delPay); commit('الدفعة اتمسحت'); }
-      return;
-    }
+    const ep = e.target.closest('[data-edit-pay]');
+    if (ep) { paySheet(b.payments.find((p) => p.id === ep.dataset.editPay)); return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'print') window.print();
-    if (act === 'delete' && confirm(`تمسح حجز ${names(b)} نهائيًا؟ مش هينفع ترجّعه.`)) {
-      db.bookings = db.bookings.filter((x) => x.id !== b.id);
-      save(); toast('الحجز اتمسح'); location.hash = '#/bookings';
+    if (act === 'delete') {
+      ask(`تمسح حجز ${names(b)} نهائيًا؟ مش هينفع ترجّعه.`).then((y) => {
+        if (!y) return;
+        db.bookings = db.bookings.filter((x) => x.id !== b.id);
+        save(); toast('الحجز اتمسح'); location.hash = '#/bookings';
+      });
     }
     if (act === 'mkshare') {
       b.shareId = newShareId();
@@ -883,9 +975,9 @@ function viewBookingDetail(view, id) {
       else if (navigator.share) navigator.share({ text }).catch(() => {});
       else navigator.clipboard?.writeText(text).then(() => toast('الرسالة اتنسخت'));
     }
-    if (act === 'rmshare' && confirm('تقفل لينك الاتفاق؟ العميل مش هيقدر يفتحه تاني. الموافقات اللي فاتت هتفضل متسجلة هنا.')) {
-      delete b.shareId;
-      commit('اللينك اتقفل');
+    if (act === 'rmshare') {
+      ask('تقفل لينك الاتفاق؟ العميل مش هيقدر يفتحه تاني. الموافقات اللي فاتت هتفضل متسجلة هنا.', { ok: 'اقفل اللينك' })
+        .then((y) => { if (y) { delete b.shareId; commit('اللينك اتقفل'); } });
       return;
     }
     if (act === 'share') {
@@ -895,25 +987,7 @@ function viewBookingDetail(view, id) {
       else if (navigator.share) navigator.share({ text }).catch(() => {});
       else navigator.clipboard?.writeText(text).then(() => toast('الملخص اتنسخ'));
     }
-    if (act === 'pay') {
-      const kind = b.payments.length ? 'final' : 'deposit'; // amount defaults to the full remaining balance
-      openSheet(`<h2>تسجيل دفعة</h2>
-        <label class="field"><span>المبلغ</span><input name="amount" class="ltr" type="text" inputmode="decimal" required value="${t.remaining > 0 ? Math.round(t.remaining) : ''}"></label>
-        <div class="chips">${Object.entries(PAY_KINDS).map(([k, l]) => `<label class="chip"><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-        <div class="grid2" style="margin-top:12px">
-          <label class="field"><span>الطريقة</span><select name="method">${PAY_METHODS.map((m) => `<option>${m}</option>`).join('')}</select></label>
-          <label class="field"><span>التاريخ</span><input name="date" type="date" value="${todayStr()}"></label>
-        </div>
-        <label class="field"><span>ملاحظة</span><input name="note" placeholder="اختياري"></label>
-        <div class="sheet-actions"><button class="btn btn-primary" type="submit">حفظ الدفعة</button><button type="button" class="btn btn-ghost" data-close>إلغاء</button></div>`,
-      (fd) => {
-        const amount = num(fd.get('amount'));
-        if (amount <= 0) { toast('اكتب المبلغ'); return false; }
-        b.payments.push({ id: uid(), kind: fd.get('kind') || 'installment', amount, method: fd.get('method'), date: fd.get('date') || todayStr(), note: String(fd.get('note') || '').trim() });
-        if (b.status === 'tentative') b.status = 'confirmed';
-        commit('الدفعة اتسجلت ✓');
-      });
-    }
+    if (act === 'pay') paySheet(null);
   };
 }
 
@@ -975,20 +1049,27 @@ function viewCalendar(view, params) {
 }
 
 /* ================= Packages ================= */
+function pkgCard(p) {
+  const used = db.bookings.filter((b) => b.packageId === p.id).length;
+  return `<a class="card pkg" href="#/package/${p.id}">
+    <div class="pkg-top"><div class="pkg-name">${esc(p.name)}</div><div class="pkg-price">${money(p.price)}</div></div>
+    <div class="inc">${(p.includes || []).map((k) => `<span class="tag">${INC_LABEL[k] || k}</span>`).join('')}</div>
+    <div class="rows">${PKG_FIELDS.map(([k, l]) => row(l, ltrDims(esc(p[k])))).join('')}</div>
+    ${p.notes ? `<p class="muted small">${esc(p.notes)}</p>` : ''}
+    <div class="pkg-used">${used ? `اتحجزت ${used} مرة` : 'لسه ما اتحجزتش'}</div>
+  </a>`;
+}
 function viewPackages(view) {
   view.innerHTML = `<div class="page">
     <header class="page-head"><h1>الباكدجات</h1><a class="btn btn-primary btn-sm" href="#/package/new">+ باكدج</a></header>
-    <p class="muted intro">الباكدجات اللي بتعرضها على العملاء. لما تختار باكدج في الحجز، السعر والتفاصيل بيتملوا لوحدهم — وتعديل الباكدج بعدين مش بيغيّر الحجوزات القديمة.</p>
-    ${db.packages.length ? `<div class="pkg-grid">${db.packages.map((p) => {
-      const used = db.bookings.filter((b) => b.packageId === p.id).length;
-      return `<a class="card pkg" href="#/package/${p.id}">
-        <div class="pkg-top"><div class="pkg-name">${esc(p.name)}</div><div class="pkg-price">${money(p.price)}</div></div>
-        <div class="inc">${(p.includes || []).map((k) => `<span class="tag">${INC_LABEL[k] || k}</span>`).join('')}</div>
-        <div class="rows">${PKG_FIELDS.map(([k, l]) => row(l, ltrDims(esc(p[k])))).join('')}</div>
-        ${p.notes ? `<p class="muted small">${esc(p.notes)}</p>` : ''}
-        <div class="pkg-used">${used ? `اتحجزت ${used} مرة` : 'لسه ما اتحجزتش'}</div>
-      </a>`;
-    }).join('')}</div>` : emptyState('مفيش باكدجات. ضيف باكدجاتك بأسعارها.', false)}
+    <p class="muted intro">الباكدجات متقسمة حسب المناسبة: في الحجز بيظهر بس باكدجات المناسبة اللي اخترتها. المناسبة اللي ملهاش باكدجات سعرها مفتوح وبتكتبه في الحجز.</p>
+    ${EVENT_TYPES.map((t) => {
+      const list = pkgsFor(t);
+      return `<section class="pkg-group">
+        <div class="sec-head"><h2>${esc(t)}</h2><a class="btn btn-ghost btn-sm" href="#/package/new?type=${encodeURIComponent(t)}">+ باكدج ${esc(t)}</a></div>
+        ${list.length ? `<div class="pkg-grid">${list.map(pkgCard).join('')}</div>` : '<p class="muted open-price">السعر مفتوح — بيتحدد مع العميل في كل حجز.</p>'}
+      </section>`;
+    }).join('')}
 
     <div class="sec-head"><h2>خدمات منفصلة</h2><button type="button" class="btn btn-ghost btn-sm" data-preset-edit="new">+ خدمة</button></div>
     <p class="muted intro">خدمات بتتباع لوحدها أو تتضاف على أي باكدج — بتظهر كزرار إضافة سريع في الحجز.</p>
@@ -1015,21 +1096,28 @@ function viewPackages(view) {
       });
     }
     const del = e.target.closest('[data-preset-del]');
-    if (del && confirm('تمسح الخدمة دي؟ الحجوزات القديمة مش هتتأثر.')) {
-      db.addonPresets = db.addonPresets.filter((x) => x.id !== del.dataset.presetDel);
-      save(); render();
+    if (del) {
+      ask('تمسح الخدمة دي؟ الحجوزات القديمة مش هتتأثر.').then((y) => {
+        if (!y) return;
+        db.addonPresets = db.addonPresets.filter((x) => x.id !== del.dataset.presetDel);
+        save(); render(); toast('الخدمة اتمسحت');
+      });
     }
   };
 }
 
-function viewPackageForm(view, id) {
+function viewPackageForm(view, id, params) {
   const existing = id ? db.packages.find((p) => p.id === id) : null;
   if (id && !existing) return notFound(view);
-  const p = existing ? { ...existing } : { id: uid(), name: '', price: '', includes: ['photos'], notes: '' };
+  const qType = params && EVENT_TYPES.includes(params.get('type')) ? params.get('type') : 'فرح';
+  const p = existing ? { ...existing, eventType: pkgType(existing) } : { id: uid(), eventType: qType, name: '', price: '', includes: ['photos'], notes: '' };
   view.innerHTML = `<div class="page">
     <header class="page-head"><a class="icon-btn" href="#/packages" aria-label="رجوع">${I.back}</a><h1>${existing ? 'تعديل الباكدج' : 'باكدج جديدة'}</h1></header>
     <form id="pform" class="form" novalidate autocomplete="off">
       <section class="card fsec">
+        <div class="field"><span>المناسبة</span>
+          <div class="chips">${EVENT_TYPES.map((t) => `<label class="chip"><input type="radio" name="eventType" value="${t}" ${p.eventType === t ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        </div>
         <div class="grid2">
           ${field('name', 'اسم الباكدج *', p.name)}
           ${field('price', 'السعر', p.price, 'type="text" inputmode="decimal" class="ltr" placeholder="0"')}
@@ -1052,15 +1140,18 @@ function viewPackageForm(view, id) {
     const fd = new FormData(form);
     const name = String(fd.get('name') || '').trim();
     if (!name) { toast('اكتب اسم الباكدج'); form.name.focus(); return; }
-    Object.assign(p, { name, price: num(fd.get('price')), includes: fd.getAll('includes'), notes: String(fd.get('notes') || '').trim() });
+    Object.assign(p, { eventType: fd.get('eventType') || 'فرح', name, price: num(fd.get('price')), includes: fd.getAll('includes'), notes: String(fd.get('notes') || '').trim() });
     PKG_FIELDS.forEach(([k]) => { p[k] = String(fd.get(k) || '').trim(); });
     if (existing) db.packages[db.packages.findIndex((x) => x.id === p.id)] = p; else db.packages.push(p);
     save(); toast('اتحفظ ✓'); location.hash = '#/packages';
   });
   view.onclick = (e) => {
-    if (e.target.closest('[data-act="delete"]') && confirm(`تمسح "${p.name}"؟ الحجوزات القديمة هتفضل محتفظة بتفاصيلها.`)) {
-      db.packages = db.packages.filter((x) => x.id !== p.id);
-      save(); toast('الباكدج اتمسحت'); location.hash = '#/packages';
+    if (e.target.closest('[data-act="delete"]')) {
+      ask(`تمسح "${p.name}"؟ الحجوزات القديمة هتفضل محتفظة بتفاصيلها.`).then((y) => {
+        if (!y) return;
+        db.packages = db.packages.filter((x) => x.id !== p.id);
+        save(); toast('الباكدج اتمسحت'); location.hash = '#/packages';
+      });
     }
   };
 }
@@ -1084,7 +1175,7 @@ function viewSettings(view) {
 
     <section class="card fsec"><h2>الاستوديو</h2>
       ${field('studioName', 'اسم الاستوديو / المصوّر', s.studioName)}
-      ${field('depositPercent', 'نسبة العربون المعتادة %', s.depositPercent, 'type="text" inputmode="decimal" class="ltr"')}
+      ${field('depositPercent', 'نسبة العربون المعتادة % (0 = العربون مفتوح حسب الاتفاق)', s.depositPercent, 'type="text" inputmode="decimal" class="ltr"')}
       <a class="btn btn-ghost btn-sm only-mobile" href="#/packages">${I.box} الباكدجات</a>
     </section>
 
@@ -1159,8 +1250,8 @@ function viewSettings(view) {
         let d;
         try { d = JSON.parse(txt); } catch { toast('الملف ده مش نسخة احتياطية سليمة'); return; }
         if (!d || !Array.isArray(d.bookings)) { toast('الملف ده مش نسخة احتياطية سليمة'); return; }
-        if (!confirm(`النسخة فيها ${d.bookings.length} حجز. هتستبدل الداتا الحالية (${db.bookings.length} حجز). أكمّل؟`)) return;
-        db = normalize(d); save(); render(); toast('الداتا اترجعت ✓');
+        ask(`النسخة فيها ${d.bookings.length} حجز. هتستبدل الداتا الحالية (${db.bookings.length} حجز). أكمّل؟`, { ok: 'أيوه، استرجع' })
+          .then((y) => { if (y) { db = normalize(d); save(); render(); toast('الداتا اترجعت ✓'); } });
       });
       e.target.value = '';
     }
@@ -1174,16 +1265,19 @@ function viewSettings(view) {
     }
     if (act === 'cleardemo') {
       const n = db.bookings.filter((b) => b.demo).length;
-      if (confirm(`تمسح ${n} حجز تجريبي؟ الحجوزات الحقيقية مش هتتأثر.`)) {
+      ask(`تمسح ${n} حجز تجريبي؟ الحجوزات الحقيقية مش هتتأثر.`).then((y) => {
+        if (!y) return;
         db.bookings = db.bookings.filter((b) => !b.demo);
         save(); render(); toast('البيانات التجريبية اتمسحت ✓');
-      }
+      });
     }
     if (act === 'copylink') navigator.clipboard?.writeText(bookUrl()).then(() => toast('اللينك اتنسخ ✓'), () => toast(bookUrl()));
-    if (act === 'signout' && confirm('تسجّل خروج من الجهاز ده؟')) signOutAndReset();
+    if (act === 'signout') ask('تسجّل خروج من الجهاز ده؟', { ok: 'تسجيل خروج', danger: false }).then((y) => { if (y) signOutAndReset(); });
     if (act === 'csv') download(`hagozat-${todayStr()}.csv`, toCSV(), 'text/csv;charset=utf-8');
-    if (act === 'wipe' && confirm('هتمسح كل الحجوزات والباكدجات نهائيًا. متأكد؟') && confirm('آخر تأكيد — مش هينفع ترجّع الداتا إلا من نسخة احتياطية.')) {
-      localStorage.removeItem(KEY); db = seed(); save(); toast('اتمسح كل حاجة'); location.hash = '#/';
+    if (act === 'wipe') {
+      ask('هتمسح كل الحجوزات والباكدجات نهائيًا. متأكد؟')
+        .then((y) => y && ask('آخر تأكيد — مش هينفع ترجّع الداتا إلا من نسخة احتياطية.', { ok: 'امسح كل حاجة' }))
+        .then((y) => { if (y) { localStorage.removeItem(KEY); db = seed(); save(); toast('اتمسح كل حاجة'); location.hash = '#/'; } });
     }
   };
 }
@@ -1251,11 +1345,13 @@ function onRequestClick(e) {
   const del = e.target.closest('[data-req-del]');
   if (!del) return;
   const r = cloudRequests.find((x) => x.id === del.dataset.reqDel);
-  if (r && confirm(`ترفض طلب ${names(r)} وتمسحه؟`)) {
+  if (!r) return;
+  ask(`ترفض طلب ${names(r)} وتمسحه؟`, { ok: 'ارفض الطلب' }).then((y) => {
+    if (!y) return;
     window.Cloud.deleteRequest(r.id);
     cloudRequests = cloudRequests.filter((x) => x.id !== r.id);
     updateBadge(); render(); toast('الطلب اتمسح');
-  }
+  });
 }
 function updateBadge() {
   const a = $('#nav a[data-nav="home"]');
@@ -1275,8 +1371,10 @@ function applyCatalog(c) {
   if (c.studioName === 'دفتر المصوّر') c = { ...c, studioName: 'Mena Mokble' }; // old default name; push() uploads the new one
   const s = db.settings;
   for (const k of ['studioName', 'ownerPhone', 'depositPercent', 'showPrices', 'maxPerDay', 'horizonDays', 'blockedDays']) if (c[k] !== undefined) s[k] = c[k];
+  s.pkgSeed = c.pkgSeed || 0;
   db.packages = c.packages || [];
   db.addonPresets = c.addonPresets || [];
+  if (migratePackages(db)) migrationPending = true; // uploaded by cloudSettled once everything has loaded
 }
 // Update booking objects in place so open views keep valid references.
 function adoptBookings(list) {
@@ -1290,7 +1388,9 @@ function adoptBookings(list) {
   normalize(db);
 }
 function cloudSettled() {
-  if (cloudState.bookings && cloudState.catalog && cloudState.terms) window.Cloud.push(db, false); // derived docs only (availability, agreement pages)
+  const ready = cloudState.bookings && cloudState.catalog && cloudState.terms;
+  if (ready && migrationPending) { migrationPending = false; window.Cloud.push(db); } // full push: new price list
+  else if (ready) window.Cloud.push(db, false); // derived docs only (availability, agreement pages)
   saveLocal();
   softRender();
 }

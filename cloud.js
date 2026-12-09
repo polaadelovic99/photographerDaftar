@@ -71,6 +71,7 @@ function catalogOf(db) {
     maxPerDay: s.maxPerDay || 1,
     horizonDays: s.horizonDays || 365,
     blockedDays: s.blockedDays || [],
+    pkgSeed: s.pkgSeed || 0,
     packages: db.packages || [],
     addonPresets: db.addonPresets || [],
   });

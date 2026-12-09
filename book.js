@@ -10,10 +10,10 @@ const fs = getFirestore(initializeApp(window.FIREBASE_CONFIG));
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const WEEKDAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const WD_SHORT_SAT = ['سبت', 'حد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة'];
-const EVENT_TYPES = ['فرح', 'خطوبة', 'كتب كتاب', 'حنّة', 'سيشن ميكب', 'سيشن خارجي', 'مناسبة تانية'];
+const EVENT_TYPES = ['فرح', 'خطوبة', 'كتب كتاب', 'حنّة', 'سيشن خارجي', 'سيشن كاجول', 'سيشن ميكب', 'عيد ميلاد', 'مناسبة تانية'];
 const INC_LABEL = {
   photos: 'تصوير', session: 'سيشن', hall: 'قاعة', flash: 'فلاشة بكل الصور', photobook: 'فوتوبوك', poster: 'تابلوه خشب',
-  makeup: 'سيشن ميكب', video: 'فيديو', album: 'ألبوم', promo: 'برومو / هايلايت', reels: 'ريلز', drone: 'درون',
+  outdoor: 'سيشن خارجي', link: 'الصور على لينك', makeup: 'سيشن ميكب', video: 'فيديو', album: 'ألبوم', promo: 'برومو / هايلايت', reels: 'ريلز', drone: 'درون',
 };
 const DETAIL_KEYS = ['photoCount', 'albumDesc', 'extra', 'videoDesc', 'hours', 'photographers'];
 
@@ -98,6 +98,17 @@ function packageCard(p, show) {
   </label>`;
 }
 
+// Packages of the chosen occasion only; occasions without packages are priced per deal.
+function pkgArea(type) {
+  const c = state.catalog, show = c.showPrices !== false;
+  const list = (c.packages || []).filter((p) => (p.eventType || 'فرح') === type);
+  if (!list.length) return `<p class="hint open-price">السعر بيتحدد بالاتفاق — ابعت الطلب وهنتواصل معاك.</p>`;
+  return `<div class="field"><span>باكدجات ${esc(type)}</span>
+    <div class="pkg-list">${list.map((p) => packageCard(p, show)).join('')}
+      <label class="pkg-opt"><input type="radio" name="packageId" value="" checked><span class="pkg-box"><b class="pkg-name">لسه مش محدد</b><span class="muted small">هنتكلم ونختار سوا</span></span></label>
+    </div></div>`;
+}
+
 function form() {
   if (!state.sel) return '';
   const c = state.catalog, show = c.showPrices !== false;
@@ -112,15 +123,12 @@ function form() {
     </div>
     <label class="field"><span>رقم الموبايل (واتساب) *</span><input name="phone" type="tel" inputmode="tel" class="ltr" maxlength="20" autocomplete="tel" required></label>
     <label class="field"><span>القاعة / المكان</span><input name="venue" maxlength="120" autocomplete="off"></label>
-    ${(c.packages || []).length ? `<div class="field"><span>الباكدج</span>
-      <div class="pkg-list">${c.packages.map((p) => packageCard(p, show)).join('')}
-        <label class="pkg-opt"><input type="radio" name="packageId" value="" checked><span class="pkg-box"><b class="pkg-name">لسه مش محدد</b><span class="muted small">هنتكلم ونختار سوا</span></span></label>
-      </div></div>` : ''}
+    <div id="pkgArea">${pkgArea(EVENT_TYPES[0])}</div>
     ${(c.addonPresets || []).length ? `<div class="field"><span>خدمات إضافية</span>
       <div class="chips">${c.addonPresets.map((a, i) => `<label class="chip"><input type="checkbox" name="addon" value="${i}"><span>${esc(a.name)}${show ? ` · ${money(a.price)}` : ''}</span></label>`).join('')}</div></div>` : ''}
     <label class="field"><span>ملاحظات</span><textarea name="notes" rows="3" maxlength="1000" placeholder="أي تفاصيل تحب تقولها (الميعاد بالساعة، مكان السيشن…)"></textarea></label>
     <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-    ${c.depositPercent ? `<p class="hint">الحجز بيتأكد بعد دفع عربون ${esc(c.depositPercent)}%.</p>` : ''}
+    <p class="hint">${c.depositPercent ? `الحجز بيتأكد بعد دفع عربون ${esc(c.depositPercent)}%.` : 'الحجز بيتأكد بعد دفع العربون.'}</p>
     <button type="submit" class="btn btn-primary btn-lg" style="margin-top:12px">ابعت طلب الحجز</button>
   </form>`;
 }
@@ -165,6 +173,10 @@ view.addEventListener('click', (e) => {
     return;
   }
   if (e.target.closest('[data-act="again"]')) { state.sent = null; state.sel = ''; render(); }
+});
+
+view.addEventListener('change', (e) => {
+  if (e.target.name === 'eventType' && $('#pkgArea')) $('#pkgArea').innerHTML = pkgArea(e.target.value);
 });
 
 view.addEventListener('submit', async (e) => {

@@ -145,15 +145,120 @@ function render() {
 
     <div class="actions no-print agree-actions">
       ${wa ? `<a class="btn btn-wa" href="${wa}" target="_blank" rel="noopener">كلّم المصوّر واتساب</a>` : ''}
-      <button type="button" class="btn btn-ghost" data-act="print">احفظ PDF / اطبع</button>
+      <button type="button" class="btn btn-ghost" data-act="pdf">${pdf.blob ? 'الملف جاهز — دوس علشان تحفظه' : 'احفظ PDF'}</button>
     </div>
     <p class="muted small center">${a.updatedAtMs ? 'آخر تحديث: ' + stamp(a.updatedAtMs) : ''}</p>
   </div>`;
 }
 
 view.addEventListener('click', (e) => {
-  if (e.target.closest('[data-act="print"]')) window.print();
+  const btn = e.target.closest('[data-act="pdf"]');
+  if (btn) onPdf(btn);
 });
+
+/* ---------- PDF ----------
+   window.print() does nothing in the iPhone home-screen app and in WhatsApp's built-in browser,
+   so the PDF is drawn here: a plain light layout -> html2canvas -> jsPDF (A4 pages).
+   Building takes a moment, and iOS only opens the share sheet straight from a tap, so the
+   first tap builds the file and the second tap shares/downloads it. */
+const pdf = { blob: null, busy: false };
+const loadScript = (src) => new Promise((ok, fail) => {
+  if (document.querySelector(`script[src="${src}"]`)) return ok();
+  const el = document.createElement('script');
+  el.src = src; el.onload = ok; el.onerror = () => fail(new Error('load ' + src));
+  document.head.append(el);
+});
+const pdfName = () => {
+  const c = data.content;
+  return `اتفاق ${c.eventType || 'حجز'} ${c.date || ''} - ${names(c)}`.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf';
+};
+
+function pdfLayout(a) {
+  const c = a.content, l = a.ledger || {};
+  const time = c.startTime && c.endTime ? `${fmtTime(c.startTime)} — ${fmtTime(c.endTime)}` : fmtTime(c.startTime);
+  const r = (k, v) => (v || v === 0 ? `<tr><th>${k}</th><td>${v}</td></tr>` : '');
+  const ok = a.confirmedHash && a.confirmedHash === a.hash;
+  const remaining = Number(l.remaining) || 0;
+  return `<div class="pdf-doc" dir="rtl">
+    <div class="pdf-head"><div><div class="pdf-studio">${esc(c.studio || 'Mena Mokble')}</div><div class="pdf-sub">اتفاق حجز ${esc(c.eventType)}</div></div>
+      <div class="pdf-date">${a.updatedAtMs ? 'آخر تحديث: ' + stamp(a.updatedAtMs) : ''}</div></div>
+    <h1>${esc(names(c))}</h1>
+    <table>${r('المناسبة', esc(c.eventType))}${r('اليوم', longDate(c.date))}${r('الوقت', time)}${r('المكان', esc(c.venue))}${r('العنوان', esc(c.address))}${r('التجهيزات والسيشن', esc(c.prep).replace(/\n/g, '<br>'))}</table>
+    <h2>الباكدج</h2>
+    <table>${r('الباكدج', esc(c.pkgName) || 'اتفاق خاص')}${(c.includes || []).length ? r('بتشمل', c.includes.map(esc).join('، ')) : ''}
+      ${(c.pkgDetails || []).map((d) => r(esc(d.label), ltrDims(esc(d.value)))).join('')}${r('آخر ميعاد لتسليم الشغل', shortDate(c.deliveryDue))}</table>
+    <h2>الحساب</h2>
+    <table>${r('السعر المتفق عليه', money(c.agreedPrice))}${(c.addons || []).map((x) => r('+ ' + esc(x.name), money(x.price))).join('')}
+      ${c.extraFees ? r('مصاريف زيادة', money(c.extraFees)) : ''}${c.discount ? r('خصم', '− ' + money(c.discount)) : ''}
+      <tr class="strong"><th>الإجمالي</th><td>${money(c.total)}</td></tr></table>
+    <h2>اللي اتدفع</h2>
+    <table>${(l.payments || []).length ? l.payments.map((p) => r(`${esc(p.kind)}${p.method ? ' · ' + esc(p.method) : ''} — ${shortDate(p.date)}`, money(p.amount))).join('') : r('لسه مفيش دفعات', '')}
+      <tr class="strong"><th>${remaining > 0 ? 'الباقي' : remaining < 0 ? 'مدفوع زيادة' : 'خالص'}</th><td>${money(Math.abs(remaining))}</td></tr></table>
+    ${c.clientNotes ? `<h2>اتفاقات تانية</h2><p>${esc(c.clientNotes).replace(/\n/g, '<br>')}</p>` : ''}
+    ${c.terms ? `<h2>شروط الحجز</h2><p>${esc(c.terms).replace(/\n/g, '<br>')}</p>` : ''}
+    <div class="pdf-ok ${ok ? 'yes' : ''}">${ok ? `✓ وافق على الاتفاق ده: ${esc(a.confirmedName)} — ${a.confirmedAtMs ? stamp(a.confirmedAtMs) : ''}` : 'العميل لسه ما وافقش على النسخة دي من الاتفاق.'}</div>
+  </div>`;
+}
+
+async function buildPdf() {
+  await Promise.all([loadScript('vendor/html2canvas.min.js'), loadScript('vendor/jspdf.umd.min.js')]);
+  await document.fonts?.ready;
+  const host = document.createElement('div');
+  host.className = 'pdf-host';
+  host.innerHTML = pdfLayout(data);
+  document.body.append(host);
+  try {
+    const canvas = await window.html2canvas(host.firstElementChild, { scale: 2, backgroundColor: '#ffffff', logging: false });
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
+    const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight();
+    const sliceH = Math.floor(canvas.width * ph / pw); // canvas pixels that fill one page
+    for (let y = 0, page = 0; y < canvas.height; y += sliceH, page++) {
+      const h = Math.min(sliceH, canvas.height - y);
+      const part = document.createElement('canvas');
+      part.width = canvas.width; part.height = h;
+      const ctx = part.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, part.width, h);
+      ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      if (page) doc.addPage();
+      doc.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, h * pw / canvas.width);
+    }
+    return doc.output('blob');
+  } finally {
+    host.remove();
+  }
+}
+
+async function deliverPdf(blob) {
+  const name = pdfName();
+  const file = new File([blob], name, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.target = '_blank'; a.rel = 'noopener';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function onPdf(btn) {
+  if (pdf.busy) return;
+  if (pdf.blob) { deliverPdf(pdf.blob); return; }
+  pdf.busy = true;
+  btn.disabled = true; btn.textContent = 'بيتعمل الملف…';
+  try {
+    pdf.blob = await buildPdf();
+    btn.textContent = 'الملف جاهز — دوس علشان تحفظه';
+    btn.classList.add('btn-primary');
+  } catch (err) {
+    console.error(err);
+    btn.textContent = 'احفظ PDF';
+    toast('الملف ما اتعملش — افتح اللينك من Safari أو Chrome وجرّب تاني');
+  } finally {
+    pdf.busy = false; btn.disabled = false;
+  }
+}
 
 view.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -183,6 +288,7 @@ view.addEventListener('submit', async (e) => {
 
 async function load() {
   data = null;
+  pdf.blob = null;
   if (id.length >= 16) {
     try {
       const snap = await getDoc(doc(fs, 'agreements', id));
