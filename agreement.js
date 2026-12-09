@@ -88,11 +88,11 @@ function render() {
   const wa = l.ownerPhone ? `https://wa.me/${normPhone(l.ownerPhone)}?text=${encodeURIComponent(`أهلًا، بخصوص اتفاق حجز ${c.eventType} يوم ${longDate(c.date)} (${names(c)})`)}` : '';
   const pays = l.payments || [];
   const remaining = Number(l.remaining) || 0;
-  document.title = `اتفاق الحجز — ${c.studio || 'Mena Mokble'}`;
+  document.title = `اتفاق الحجز — Mena Mokbel`;
 
   view.innerHTML = `<div class="page pub">
     <header class="pub-head">
-      <img class="pub-logo" src="icons/logo.png" alt="${esc(c.studio || 'Mena Mokble')}" width="594" height="190">
+      <img class="pub-logo" src="icons/logo.png" alt="Mena Mokbel" width="594" height="190">
       <div><div class="muted small">اتفاق حجز</div></div>
     </header>
 
@@ -180,7 +180,7 @@ function pdfLayout(a) {
   const ok = a.confirmedHash && a.confirmedHash === a.hash;
   const remaining = Number(l.remaining) || 0;
   return `<div class="pdf-doc" dir="rtl">
-    <div class="pdf-head"><div><img class="pdf-logo" src="icons/logo.png" alt="${esc(c.studio || 'Mena Mokble')}"><div class="pdf-sub">اتفاق حجز ${esc(c.eventType)}</div></div>
+    <div class="pdf-head"><div><img class="pdf-logo" src="icons/logo.png" alt="Mena Mokbel"><div class="pdf-sub">اتفاق حجز ${esc(c.eventType)}</div></div>
       <div class="pdf-date">${a.updatedAtMs ? 'آخر تحديث: ' + stamp(a.updatedAtMs) : ''}</div></div>
     <h1>${esc(names(c))}</h1>
     <table>${r('المناسبة', esc(c.eventType))}${r('اليوم', longDate(c.date))}${r('الوقت', time)}${r('المكان', esc(c.venue))}${r('العنوان', esc(c.address))}${r('التجهيزات والسيشن', esc(c.prep).replace(/\n/g, '<br>'))}</table>

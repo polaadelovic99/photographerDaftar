@@ -7,7 +7,7 @@ let cloudRequests = [];
 let cloudAgreements = [];
 let migrationPending = false;
 const cloudState = { bookings: false, catalog: false, terms: false };
-const SETTING_DEFAULTS = { studioName: 'Mena Mokble', depositPercent: 0, pkgSeed: 0, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [], terms: '' };
+const SETTING_DEFAULTS = { studioName: 'Mena Mokbel', depositPercent: 0, pkgSeed: 0, lastBackup: null, ownerPhone: '', showPrices: true, maxPerDay: 1, horizonDays: 365, blockedDays: [], terms: '' };
 
 const STATUSES = {
   tentative: { label: 'مبدئي', cls: 'st-tentative' },
@@ -169,7 +169,8 @@ function agreementContent(b) {
   const t = totals(b);
   const conf = confirmations(b);
   return {
-    studio: db.settings.studioName || '',
+    // A rename must not mark agreements the client already confirmed as changed.
+    studio: conf.length && conf[conf.length - 1].content ? (conf[conf.length - 1].content.studio ?? '') : (db.settings.studioName || ''),
     eventType: b.eventType || '', groom: b.groom || '', bride: b.bride || '',
     date: b.date || '', startTime: b.startTime || '', endTime: b.endTime || '',
     venue: b.venue || '', address: b.address || '', prep: b.prep || '',
@@ -418,7 +419,7 @@ function render() {
   const gated = CLOUD && !(C && C.isOwner && cloudState.bookings && cloudState.catalog);
   document.body.classList.toggle('gated', gated);
   if (gated) { viewGate(view); lastPath = null; return; }
-  $('#brandName').textContent = db.settings.studioName || 'Mena Mokble';
+  $('#brandName').textContent = db.settings.studioName || 'Mena Mokbel';
   try {
     const [a, b, c] = parts;
     if (!a) viewHome(view);
@@ -474,7 +475,7 @@ function viewHome(view) {
   const inWork = active.filter((b) => b.status === 'shot').sort((a, b) => (a.deliveryDue || '9999').localeCompare(b.deliveryDue || '9999'));
   const overdue = inWork.filter((b) => b.deliveryDue && b.deliveryDue < t);
   const needBackup = db.bookings.length > 0 && (!db.settings.lastBackup || Date.now() - db.settings.lastBackup > 14 * 864e5);
-  const studio = esc(db.settings.studioName || 'Mena Mokble');
+  const studio = esc(db.settings.studioName || 'Mena Mokbel');
 
   let html = `<div class="page">
     <header class="page-head home-head">
@@ -1236,12 +1237,12 @@ function viewSettings(view) {
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
-    <p class="muted small center">Mena Mokble · نسخة 1.4</p>
+    <p class="muted small center">Mena Mokbel · نسخة 1.5</p>
   </div>`;
 
   view.onchange = (e) => {
     const n = e.target.name;
-    if (n === 'studioName') { s.studioName = e.target.value.trim() || 'Mena Mokble'; save(); $('#brandName').textContent = s.studioName; toast('اتحفظ ✓'); }
+    if (n === 'studioName') { s.studioName = e.target.value.trim() || 'Mena Mokbel'; save(); $('#brandName').textContent = s.studioName; toast('اتحفظ ✓'); }
     if (n === 'depositPercent') { s.depositPercent = Math.min(100, Math.max(0, num(e.target.value))); save(); toast('اتحفظ ✓'); }
     if (n === 'ownerPhone') { s.ownerPhone = e.target.value.trim(); save(); toast('اتحفظ ✓'); }
     if (n === 'maxPerDay') { s.maxPerDay = Math.min(10, Math.max(1, Math.round(num(e.target.value)) || 1)); e.target.value = s.maxPerDay; save(); toast('اتحفظ ✓'); }
@@ -1307,7 +1308,7 @@ function viewGate(view) {
       <button type="button" class="btn btn-ghost" data-act="signout">الدخول بحساب تاني</button>`;
   }
   view.innerHTML = `<div class="page gate"><div class="gate-card">
-    <h1 class="gate-logo"><img src="icons/logo.png" alt="${esc(db.settings.studioName || 'Mena Mokble')}" width="594" height="190"></h1>
+    <h1 class="gate-logo"><img src="icons/logo.png" alt="${esc(db.settings.studioName || 'Mena Mokbel')}" width="594" height="190"></h1>
     ${body}
     <a class="gate-link" href="book.html">صفحة الحجز للعملاء ←</a>
   </div></div>`;
@@ -1372,7 +1373,10 @@ function onFormRoute() {
 function softRender() { if (!onFormRoute() || document.body.classList.contains('gated')) render(); }
 
 function applyCatalog(c) {
-  if (c.studioName === 'دفتر المصوّر') c = { ...c, studioName: 'Mena Mokble' }; // old default name; push() uploads the new one
+  if (c.studioName === 'دفتر المصوّر' || c.studioName === 'Mena Mokble') { // old names; uploaded by cloudSettled
+    c = { ...c, studioName: 'Mena Mokbel' };
+    migrationPending = true;
+  }
   const s = db.settings;
   for (const k of ['studioName', 'ownerPhone', 'depositPercent', 'showPrices', 'maxPerDay', 'horizonDays', 'blockedDays']) if (c[k] !== undefined) s[k] = c[k];
   s.pkgSeed = c.pkgSeed || 0;

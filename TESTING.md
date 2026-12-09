@@ -1,4 +1,4 @@
-# تجربة الأبلكيشن — Mena Mokble
+# تجربة الأبلكيشن — Mena Mokbel
 
 ## اللينكات
 - **أبلكيشن المصوّر:** https://daftar-photographer.web.app

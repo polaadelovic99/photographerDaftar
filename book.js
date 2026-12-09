@@ -50,7 +50,7 @@ function dayState(ds, lastDay) {
 function header() {
   const c = state.catalog;
   return `<header class="pub-head">
-    <img class="pub-logo" src="icons/logo.png" alt="${esc(c.studioName || 'Mena Mokble')}" width="594" height="190">
+    <img class="pub-logo" src="icons/logo.png" alt="${esc(c.studioName || 'Mena Mokbel')}" width="594" height="190">
     <div><div class="muted small">تصوير أفراح ومناسبات · اختار اليوم وابعت طلب الحجز</div></div>
   </header>`;
 }
