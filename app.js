@@ -295,6 +295,8 @@ function openSheet(inner, onSubmit) {
 
 // In-app confirm. window.confirm() is silently answered "no" in some iPhone home-screen apps
 // and in-app browsers, which made every delete button look dead.
+// One tap on "ملغي" used to cancel a booking (and hide the client's "أنا موافق") with no question.
+const confirmCancel = () => ask('تلغي الحجز ده؟ اليوم هيفضى في صفحة الحجز، ولو بعت للعميل لينك الاتفاق مش هيقدر يوافق عليه.', { ok: 'أيوه، الغي الحجز' });
 function ask(msg, { ok = 'أيوه، امسح', danger = true } = {}) {
   return new Promise((resolve) => {
     let answer = false;
@@ -726,7 +728,16 @@ function viewBookingForm(view, id, params) {
     if (e.target.name === 'agreedPrice') priceTouched = e.target.value !== '';
     calc();
   };
+  let lastStatus = b.status;
   view.onchange = (e) => {
+    if (e.target.name === 'status') {
+      if (e.target.value === 'cancelled' && lastStatus !== 'cancelled') {
+        confirmCancel().then((yes) => {
+          if (yes) lastStatus = 'cancelled';
+          else { const prev = form.querySelector(`input[name="status"][value="${lastStatus}"]`); if (prev) prev.checked = true; }
+        });
+      } else lastStatus = e.target.value;
+    }
     if (e.target.name === 'date') checkConflict();
     if (e.target.name === 'eventType') {
       $('#venueBox').hidden = noVenue(e.target.value);
@@ -951,9 +962,13 @@ function viewBookingDetail(view, id) {
   view.onclick = (e) => {
     const st = e.target.closest('[data-status]');
     if (st) {
-      b.status = st.dataset.status;
-      if (b.status === 'delivered') b.stages.handover = true;
-      commit('الحالة: ' + STATUSES[b.status].label);
+      const setStatus = () => {
+        b.status = st.dataset.status;
+        if (b.status === 'delivered') b.stages.handover = true;
+        commit('الحالة: ' + STATUSES[b.status].label);
+      };
+      if (st.dataset.status === 'cancelled' && b.status !== 'cancelled') confirmCancel().then((yes) => { if (yes) setStatus(); });
+      else setStatus();
       return;
     }
     const ep = e.target.closest('[data-edit-pay]');
@@ -1237,7 +1252,7 @@ function viewSettings(view) {
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
-    <p class="muted small center">Mena Mokbel · نسخة 1.5</p>
+    <p class="muted small center">Mena Mokbel · نسخة 1.6</p>
   </div>`;
 
   view.onchange = (e) => {
