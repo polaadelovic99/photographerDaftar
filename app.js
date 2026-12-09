@@ -591,6 +591,8 @@ function viewBookings(view) {
 }
 
 /* ================= Booking form ================= */
+// Occasions with no hall: the form drops the venue and address fields.
+const noVenue = (type) => type === 'سيشن خارجي';
 function field(name, label, value, attrs = '') {
   return `<label class="field"><span>${label}</span><input name="${name}" value="${esc(value)}" ${attrs}></label>`;
 }
@@ -651,8 +653,10 @@ function viewBookingForm(view, id, params) {
         <label class="field"><span>لحد الساعة</span><input name="endTime" type="time" value="${esc(b.endTime)}"></label>
       </div>
       <div id="conflict" class="warn-box" hidden></div>
-      ${field('venue', 'القاعة / المكان', b.venue)}
-      ${field('address', 'العنوان', b.address)}
+      <div id="venueBox" ${noVenue(b.eventType) ? 'hidden' : ''}>
+        ${field('venue', 'القاعة / المكان', b.venue)}
+        ${field('address', 'العنوان', b.address)}
+      </div>
       ${field('mapLink', 'لينك اللوكيشن (جوجل ماب)', b.mapLink, 'type="url" inputmode="url" class="ltr" placeholder="https://maps.app.goo.gl/…"')}
       <label class="field"><span>التجهيزات والسيشن</span><textarea name="prep" rows="2" placeholder="مثلًا: تجهيزات العروسة في بيوتي سنتر … الساعة 2، سيشن في … الساعة 5">${esc(b.prep)}</textarea></label>
     </section>
@@ -724,6 +728,7 @@ function viewBookingForm(view, id, params) {
   view.onchange = (e) => {
     if (e.target.name === 'date') checkConflict();
     if (e.target.name === 'eventType') {
+      $('#venueBox').hidden = noVenue(e.target.value);
       const cur = form.packageId.value;
       const keep = cur && pkgsFor(e.target.value).some((p) => p.id === cur);
       $('#pkgBox').innerHTML = pkgField(e.target.value, keep ? cur : '');
@@ -763,7 +768,7 @@ function viewBookingForm(view, id, params) {
     const prevPkg = b.packageId;
     Object.assign(b, {
       eventType: g('eventType') || 'فرح', groom: g('groom'), bride: g('bride'), phone1: g('phone1'), phone2: g('phone2'),
-      date: g('date'), startTime: g('startTime'), endTime: g('endTime'), venue: g('venue'), address: g('address'),
+      date: g('date'), startTime: g('startTime'), endTime: g('endTime'), venue: noVenue(g('eventType')) ? '' : g('venue'), address: noVenue(g('eventType')) ? '' : g('address'),
       mapLink: g('mapLink'), prep: g('prep'), packageId: g('packageId'), includes: fd.getAll('includes'),
       agreedPrice: num(g('agreedPrice')), discount: num(g('discount')), extraFees: num(g('extraFees')),
       status: g('status') || 'tentative', deliveryDue: g('deliveryDue'), notes: g('notes'), clientNotes: g('clientNotes'),

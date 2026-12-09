@@ -1,5 +1,5 @@
 // Offline support: app files network-first; fonts + Firebase SDK cache-first; live APIs untouched.
-const CACHE = 'daftar-v17';
+const CACHE = 'daftar-v18';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './cloud.js', './firebase-config.js',
   './book.html', './book.js', './agreement.html', './agreement.js', './manifest.webmanifest',

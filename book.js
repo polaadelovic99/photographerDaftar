@@ -122,7 +122,7 @@ function form() {
       <label class="field"><span>اسم العروسة</span><input name="bride" maxlength="80" autocomplete="off"></label>
     </div>
     <label class="field"><span>رقم الموبايل (واتساب) *</span><input name="phone" type="tel" inputmode="tel" class="ltr" maxlength="20" autocomplete="tel" required></label>
-    <label class="field"><span>القاعة / المكان</span><input name="venue" maxlength="120" autocomplete="off"></label>
+    <label class="field" id="venueField"><span>القاعة / المكان</span><input name="venue" maxlength="120" autocomplete="off"></label>
     <div id="pkgArea">${pkgArea(EVENT_TYPES[0])}</div>
     ${(c.addonPresets || []).length ? `<div class="field"><span>خدمات إضافية</span>
       <div class="chips">${c.addonPresets.map((a, i) => `<label class="chip"><input type="checkbox" name="addon" value="${i}"><span>${esc(a.name)}${show ? ` · ${money(a.price)}` : ''}</span></label>`).join('')}</div></div>` : ''}
@@ -177,6 +177,7 @@ view.addEventListener('click', (e) => {
 
 view.addEventListener('change', (e) => {
   if (e.target.name === 'eventType' && $('#pkgArea')) $('#pkgArea').innerHTML = pkgArea(e.target.value);
+  if (e.target.name === 'eventType' && $('#venueField')) $('#venueField').hidden = e.target.value === 'سيشن خارجي';
 });
 
 view.addEventListener('submit', async (e) => {
@@ -193,7 +194,7 @@ view.addEventListener('submit', async (e) => {
   const addons = fd.getAll('addon').map((i) => c.addonPresets[Number(i)]).filter(Boolean).map((a) => ({ name: String(a.name), price: Number(a.price) || 0 }));
   const req = {
     groom: g('groom').slice(0, 80), bride: g('bride').slice(0, 80), phone: phone.slice(0, 20),
-    eventType: g('eventType').slice(0, 40), date: state.sel, venue: g('venue').slice(0, 120),
+    eventType: g('eventType').slice(0, 40), date: state.sel, venue: g('eventType') === 'سيشن خارجي' ? '' : g('venue').slice(0, 120),
     packageId: pkg ? pkg.id : '', packageName: pkg ? String(pkg.name).slice(0, 80) : '',
     addons, notes: g('notes').slice(0, 1000), status: 'new', createdAt: serverTimestamp(),
   };

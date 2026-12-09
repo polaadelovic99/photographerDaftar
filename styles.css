@@ -256,6 +256,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------- Forms ---------- */
 .fsec h2 { font-size: 15px; color: var(--ink); margin-bottom: 14px; }
+[hidden] { display: none !important; }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
 input, select, textarea {
