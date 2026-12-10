@@ -481,7 +481,7 @@ function viewHome(view) {
 
   let html = `<div class="page">
     <header class="page-head home-head">
-      <div class="grow"><h1 class="home-logo only-mobile"><img src="icons/logo.png" alt="${studio}" width="594" height="190"></h1><div class="eyebrow">${longDate(t)}</div></div>
+      <div class="grow"><h1 class="home-logo only-mobile"><img src="icons/logo.png" alt="${studio}" width="622" height="218"></h1><div class="eyebrow">${longDate(t)}</div></div>
       <a class="icon-btn only-mobile" href="#/settings" aria-label="الإعدادات">${I.gear}</a>
     </header>`;
 
@@ -1252,7 +1252,7 @@ function viewSettings(view) {
     <section class="card fsec danger-zone"><h2>منطقة خطر</h2>
       <button type="button" class="btn btn-danger" data-act="wipe">${I.trash} امسح كل الداتا</button>
     </section>
-    <p class="muted small center">Mena Mokbel · نسخة 1.6</p>
+    <p class="muted small center">Mena Mokbel · نسخة 1.7</p>
   </div>`;
 
   view.onchange = (e) => {
@@ -1323,7 +1323,7 @@ function viewGate(view) {
       <button type="button" class="btn btn-ghost" data-act="signout">الدخول بحساب تاني</button>`;
   }
   view.innerHTML = `<div class="page gate"><div class="gate-card">
-    <h1 class="gate-logo"><img src="icons/logo.png" alt="${esc(db.settings.studioName || 'Mena Mokbel')}" width="594" height="190"></h1>
+    <h1 class="gate-logo"><img src="icons/logo.png" alt="${esc(db.settings.studioName || 'Mena Mokbel')}" width="622" height="218"></h1>
     ${body}
     <a class="gate-link" href="book.html">صفحة الحجز للعملاء ←</a>
   </div></div>`;

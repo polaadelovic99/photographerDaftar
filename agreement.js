@@ -92,7 +92,7 @@ function render() {
 
   view.innerHTML = `<div class="page pub">
     <header class="pub-head">
-      <img class="pub-logo" src="icons/logo.png" alt="Mena Mokbel" width="594" height="190">
+      <img class="pub-logo" src="icons/logo.png" alt="Mena Mokbel" width="622" height="218">
       <div><div class="muted small">اتفاق حجز</div></div>
     </header>
 
