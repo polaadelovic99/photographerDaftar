@@ -165,9 +165,19 @@ function hashStr(str) { // cyrb53: a version fingerprint, not a security measure
   return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
 }
 const confirmations = (b) => b.confirmations || [];
+const WEDDING = 'فرح';
+const BALANCE_NOTE = 'باقي قيمة الاتفاق بيتدفع بعد انتهاء الفرح.';
+// When the balance is due, as part of what the client confirms. A wedding the client already agreed
+// to before this note existed stays without it: adding it would change a deal they had accepted.
+function balanceNote(b) {
+  if (b.eventType !== WEDDING) return '';
+  const agreed = confirmations(b).at(-1)?.content;
+  return agreed && agreed.eventType === WEDDING && !agreed.balanceNote ? '' : BALANCE_NOTE;
+}
 function agreementContent(b) {
   const t = totals(b);
   const conf = confirmations(b);
+  const note = balanceNote(b);
   return {
     // A rename must not mark agreements the client already confirmed as changed.
     studio: conf.length && conf[conf.length - 1].content ? (conf[conf.length - 1].content.studio ?? '') : (db.settings.studioName || ''),
@@ -184,6 +194,7 @@ function agreementContent(b) {
     clientNotes: b.clientNotes || '',
     // Terms stay live until the client first agrees; after that they are the ones the client agreed to.
     terms: conf.length ? (b.terms ?? '') : (db.settings.terms || ''),
+    ...(note ? { balanceNote: note } : {}), // no key at all when empty, so older hashes still match
   };
 }
 function agreementLedger(b) {

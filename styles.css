@@ -355,6 +355,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 }
 .balance b { font-size: 24px; font-variant-numeric: tabular-nums; }
 .balance.is-paid { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.due-note { margin: 10px 0 0; padding: 14px 16px; border: 1.5px solid var(--warn); border-radius: 14px; color: var(--ink); font-size: 16px; line-height: 1.6; }
+.due-note b { color: var(--warn); }
 .check { display: flex; align-items: center; gap: 12px; padding: 9px 0; cursor: pointer; }
 .check input { width: 22px; height: 22px; min-height: 0; padding: 0; flex: none; accent-color: var(--accent); -webkit-appearance: checkbox; appearance: auto; }
 .check input:checked + span { color: var(--ink-3); text-decoration: line-through; }
@@ -549,5 +551,6 @@ body.agreement .d-hero { text-align: center; margin: 4px 0 18px; }
 .pdf-doc td { text-align: left; font-weight: 600; }
 .pdf-doc tr.strong th, .pdf-doc tr.strong td { color: #1E2230; font-weight: 700; font-size: 17px; border-bottom: 2px solid #1E2230; }
 .pdf-doc p { margin: 0; }
+.pdf-doc .pdf-note { margin-top: 12px; padding: 10px 14px; border: 2px solid #B48A64; border-radius: 10px; font-size: 16px; }
 .pdf-ok { margin-top: 26px; padding: 14px 16px; border: 2px solid #C9C4BC; border-radius: 10px; color: #5A6472; font-weight: 600; }
 .pdf-ok.yes { border-color: #3F9E6A; color: #2E7A50; background: #EEF8F2; }
