@@ -76,6 +76,9 @@ function confirmBox(a) {
   </form>`;
 }
 
+// When the balance is due. Hidden once everything is paid (an open price still shows it).
+const dueNote = (c, l) => (c.balanceNote && !(c.total > 0 && Number(l.remaining) <= 0) ? c.balanceNote : '');
+
 function render() {
   if (!data) {
     view.innerHTML = `<div class="page"><div class="empty"><div class="empty-mark" aria-hidden="true"></div>
@@ -136,6 +139,7 @@ function render() {
       <div class="balance ${remaining <= 0 ? 'is-paid' : ''}">
         <span>${remaining > 0 ? 'الباقي' : remaining < 0 ? 'مدفوع زيادة' : 'خالص'}</span><b>${money(Math.abs(remaining))}</b>
       </div>
+      ${dueNote(c, l) ? `<p class="due-note"><b>ملحوظة:</b> ${esc(dueNote(c, l))}</p>` : ''}
     </section>
 
     ${c.clientNotes ? `<section class="card"><h2>اتفاقات تانية</h2><div class="notes">${esc(c.clientNotes)}</div></section>` : ''}
@@ -194,6 +198,7 @@ function pdfLayout(a) {
     <h2>اللي اتدفع</h2>
     <table>${(l.payments || []).length ? l.payments.map((p) => r(`${esc(p.kind)}${p.method ? ' · ' + esc(p.method) : ''} — ${shortDate(p.date)}`, money(p.amount))).join('') : r('لسه مفيش دفعات', '')}
       <tr class="strong"><th>${remaining > 0 ? 'الباقي' : remaining < 0 ? 'مدفوع زيادة' : 'خالص'}</th><td>${money(Math.abs(remaining))}</td></tr></table>
+    ${dueNote(c, l) ? `<p class="pdf-note"><b>ملحوظة:</b> ${esc(dueNote(c, l))}</p>` : ''}
     ${c.clientNotes ? `<h2>اتفاقات تانية</h2><p>${esc(c.clientNotes).replace(/\n/g, '<br>')}</p>` : ''}
     ${c.terms ? `<h2>شروط الحجز</h2><p>${esc(c.terms).replace(/\n/g, '<br>')}</p>` : ''}
     <div class="pdf-ok ${ok ? 'yes' : ''}">${ok ? `✓ وافق على الاتفاق ده: ${esc(a.confirmedName)} — ${a.confirmedAtMs ? stamp(a.confirmedAtMs) : ''}` : 'العميل لسه ما وافقش على النسخة دي من الاتفاق.'}</div>
